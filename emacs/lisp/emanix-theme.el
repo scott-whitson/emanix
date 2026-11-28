@@ -135,11 +135,42 @@ emits — one `key = \"value\"` pair per line inside [palette]."
                    section-end t)
               (match-string 1))))))))
 
+(defun emanix-theme--read-emacs-overrides (name)
+  "Return the generated Modus override alist for theme NAME, or nil.
+
+Reads themes/NAME/emacs-overrides.el, which lib/themes.nix's `modus'
+generator writes and lib/theme-tree.nix copies into every theme directory.
+That file is the theme's WHOLE Modus palette -- background, text, the six
+chromatic families and the syntax roles -- so Emacs renders the same token
+colours the terminal does. Without it Emacs drew its own syntax colours over
+the theme's background and the two disagreed on every token.
+
+The file is DATA, and is read with `read' in a temp buffer rather than
+`load'ed or `eval-buffer'ed. The tree is generated, but reading it as data
+means a hand-edited or hostile theme directory still cannot execute
+anything in the Emacs that, on an EWM host, is this machine's compositor.
+Nothing here signals: an unreadable or malformed file returns nil, which
+sends the caller to the colors.toml fallback below."
+  (let ((path (expand-file-name (format "%s/emacs-overrides.el" name)
+                                emanix-theme--themes-dir)))
+    (when (file-readable-p path)
+      (condition-case nil
+          (with-temp-buffer
+            (insert-file-contents path)
+            (goto-char (point-min))
+            (let ((form (read (current-buffer))))
+              (when (and (listp form) form) form)))
+        (error nil)))))
+
 (defun emanix-theme--modus-overrides (name)
   "Return the Modus palette override alist for dotfiles theme NAME.
 
-Every value is read out of themes/NAME/colors.toml, so a new theme needs no
-entry anywhere in this file. Two groups:
+The generated themes/NAME/emacs-overrides.el wins when it exists; the rest
+of this function is the fallback for a theme directory built before that
+file was emitted, and for any tree a consumer supplies itself.
+
+In the fallback, every value is read out of themes/NAME/colors.toml, so a
+new theme needs no entry anywhere in this file. Two groups:
 
 bg-main/fg-main, because Modus defaults to 19-21:1 (modus-vivendi is
 #000/#fff) and the spec deliberately targets ~16:1 to avoid halation. An
@@ -157,7 +188,9 @@ grey, and 13.45:1 on dark / 12.99:1 on light.
 Falls back to `emanix-theme--modus-overrides-fallback' if colors.toml or a
 required key can't be read -- bg-main/fg-main only, since a partial bar
 override would look worse than Modus's coherent default."
-  (let* ((v (lambda (k) (emanix-theme--read-palette-value name k)))
+  (or
+   (emanix-theme--read-emacs-overrides name)
+   (let* ((v (lambda (k) (emanix-theme--read-palette-value name k)))
          (base (funcall v "base"))
          (text (funcall v "text"))
          (surface0 (funcall v "surface0"))
@@ -181,7 +214,7 @@ override would look worse than Modus's coherent default."
         (fg-mode-line-inactive ,subtext0)
         (border-mode-line-inactive ,surface0)))
      ((and base text) `((bg-main ,base) (fg-main ,text)))
-     (t (cdr (assoc name emanix-theme--modus-overrides-fallback))))))
+     (t (cdr (assoc name emanix-theme--modus-overrides-fallback)))))))
 
 (defun emanix-theme--catppuccin-flavor (name)
   "Return the catppuccin-theme flavor symbol for dotfiles theme NAME.

@@ -82,17 +82,29 @@ treated as equally prominent. Sorting by true relative luminance is the fix;
 it needs a piecewise approximation of the sRGB transfer function, because Nix
 has no exponent operator and `builtins.pow` does not exist.
 
-## Open: Emacs renders modus syntax, not au's
+## Emacs: one generator, not per-theme elisp
 
-The six non-Emacs generators render the mapped colours. Emacs does not.
-`emanix-theme.el` derives 11 modus palette overrides from `colors.toml`
-(`bg-main`, `fg-main`, the tab bar, the mode line), and the au palettes name
-`modus-vivendi`/`modus-operandi` as their host theme. Emacs therefore draws
-au's background and foreground with modus's own syntax colours, so under
-`au-salina-night` the terminal and Emacs disagree on every token colour.
+Emacs originally did not render these palettes. `emanix-theme.el` derived
+11 modus overrides from `colors.toml` (`bg-main`, `fg-main`, the tab bar, the
+mode line) and the au palettes name `modus-vivendi`/`modus-operandi` as their
+host, so Emacs drew its own syntax colours over au's background and the two
+disagreed on every token.
 
-Exit condition: emit a modus `common-palette-overrides` alist built from au's
-ramp into each theme directory next to `colors.toml`, and have
-`emanix-theme.el` prefer it when present. `lib/au.nix` reads that ramp
-already; nothing exports it today. Until then the au palettes are
-terminal-and-tooling themes, not full replacements for `catppuccin-mocha`.
+The fix is `lib/themes.nix`'s `modus` generator: it emits the theme's whole
+modus palette as `emacs-overrides.el` into each theme directory, from the
+same 26 slots every other generator reads. `emanix-theme.el` prefers that
+file and keeps the old eleven-override derivation as the fallback for a tree
+built before it existed. Modus itself is the host, so no theme package is
+needed and no elisp is written per theme.
+
+Two things that look like they should work and do not:
+
+- **Deriving the six chromatic families' `-warmer`/`-cooler`/`-faint`
+  variants from other accent slots.** emanix's accent names are Catppuccin's,
+  and for a mapped palette they carry no hue, because lib/au.nix fills them
+  from au's *semantic* roles. Filling `red-cooler` from `maroon` produced a
+  blue under au-salina-night, and `magenta` from `mauve` a teal. Only the
+  family bases are set; modus derives the rest.
+- **Emitting dotted pairs (`(role . "#rrggbb")`).** They read the same
+  through `assq`, but the colors.toml fallback builds list-form entries, and
+  two shapes for one variable is a trap. Both emit `(role "#rrggbb")`.

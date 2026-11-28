@@ -579,6 +579,60 @@ The same key sits in [meta] with a different value, and other keys sit outside
                    '((bg-main "#f2f2f2") (fg-main "#111111"))))
     (should-not (emanix-theme--modus-overrides "no-such-theme"))))
 
+;;; The generated Modus palette (lib/themes.nix's `modus' generator).
+
+(defun emanix-theme-test--write-overrides (name contents)
+  "Write CONTENTS as themes/NAME/emacs-overrides.el in the fixture tree."
+  (write-region contents nil
+                (expand-file-name (format "%s/emacs-overrides.el" name)
+                                  emanix-theme--themes-dir)))
+
+(ert-deftest emanix-theme-emacs-overrides-file-wins-over-colors-toml ()
+  "The generated file is the whole palette, so it must not be merged with
+or shadowed by the eleven colors.toml overrides."
+  (emanix-theme-test--with-tree
+    (emanix-theme-test--write-colors "duskthorn" emanix-theme-test--colors-toml)
+    (emanix-theme-test--write-overrides
+     "duskthorn" "((bg-main \"#000001\") (keyword \"#000002\"))\n")
+    (should (equal (emanix-theme--read-emacs-overrides "duskthorn")
+                   '((bg-main "#000001") (keyword "#000002"))))
+    (should (equal (emanix-theme--modus-overrides "duskthorn")
+                   '((bg-main "#000001") (keyword "#000002"))))))
+
+(ert-deftest emanix-theme-emacs-overrides-absent-file-falls-through ()
+  "A theme directory built before the file existed still gets a palette."
+  (emanix-theme-test--with-tree
+    (emanix-theme-test--write-colors "duskthorn" emanix-theme-test--colors-toml)
+    (should-not (emanix-theme--read-emacs-overrides "duskthorn"))
+    (should (equal (assq 'bg-main (emanix-theme--modus-overrides "duskthorn"))
+                   '(bg-main "#101010")))))
+
+(ert-deftest emanix-theme-emacs-overrides-malformed-file-does-not-signal ()
+  "A truncated file returns nil and the fallback still renders a theme.
+Nothing here may reach `emanix/theme-set', which must not error at its
+caller."
+  (emanix-theme-test--with-tree
+    (emanix-theme-test--write-colors "duskthorn" emanix-theme-test--colors-toml)
+    (emanix-theme-test--write-overrides "duskthorn" "((bg-main \"#000001\"")
+    (should-not (emanix-theme--read-emacs-overrides "duskthorn"))
+    (should (equal (assq 'bg-main (emanix-theme--modus-overrides "duskthorn"))
+                   '(bg-main "#101010")))))
+
+(ert-deftest emanix-theme-emacs-overrides-are-read-as-data-not-evaluated ()
+  "Reading a theme tree must not run code in this Emacs.
+The tree is generated, but on an EWM host this Emacs is the compositor,
+so a form evaluated here would run in the process drawing the desktop.
+The file below would create CANARY if it were `load'ed or `eval-buffer'ed."
+  (emanix-theme-test--with-tree
+    (let ((canary (make-temp-name "/tmp/emanix-override-canary-")))
+      (emanix-theme-test--write-overrides
+       "duskthorn"
+       (format "((bg-main (write-region \"x\" nil %S)))" canary))
+      (emanix-theme--read-emacs-overrides "duskthorn")
+      (unwind-protect
+          (should-not (file-exists-p canary))
+        (ignore-errors (delete-file canary))))))
+
 (ert-deftest emanix-theme-catppuccin-flavor-follows-the-variant-file ()
   (emanix-theme-test--with-tree
     (should (eq 'mocha (emanix-theme--catppuccin-flavor "duskthorn")))

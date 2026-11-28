@@ -19,6 +19,10 @@ let
       cp ${pkgs.writeText "gtk.conf" t.gtk}             $out/gtk.conf
       cp ${pkgs.writeText "btop.theme" t.btop}          $out/btop.theme
       cp ${pkgs.writeText "swaylock.conf" t.swaylock}   $out/swaylock.conf
+      # What makes Emacs render this palette instead of its own colours. Read
+      # by emanix-theme.el; generated here rather than written per theme so
+      # that adding a palette is the only step.
+      cp ${pkgs.writeText "emacs-overrides.el" t.modus} $out/emacs-overrides.el
       printf '%s\n' ${lib.escapeShellArg t.variant}     > $out/variant
       printf '%s\n' ${lib.escapeShellArg palette.emacsTheme} > $out/emacs-theme
       # pi's theme JSON is 205 lines of colour logic (variant detection,
