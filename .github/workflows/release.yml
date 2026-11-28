@@ -4,12 +4,11 @@ name: Release installer ISO
 # building one. `nix run .#iso` stays the from-source path; this is the path for
 # someone who has never installed Nix.
 #
-# The distribution's ISO carries NO keys (emanix.installer.keysDir is null by
-# default), and that is what makes it publishable at all: a keys-carrying image
-# IS somebody's identity, decrypts their secrets, and must never leave their
-# machine. There is deliberately no input here that could produce one -- see
-# installer/iso.nix, where a keys-carrying build requires --impure and an
-# absolute path to a working tree.
+# The distribution's ISO carries NO keys, and that is what makes it publishable
+# at all: a keys-carrying image IS somebody's identity, decrypts their secrets,
+# and must never leave their machine. The input that could once produce one is
+# gone, and checks/iso-no-keys.nix fails the build if it returns -- see
+# docs/decisions/keys-never-in-the-store.md.
 #
 # This job builds the image and nothing else. The checks that gate main live in
 # ci.yml, and duplicating them here would put eight Emacs builds on the release

@@ -2,10 +2,11 @@
 
 let
   # Elisp lives in the repo and is symlinked out-of-store (liveElisp) so it can
-  # be edited without a home-manager switch. The Emacs BUILD is system-owned
-  # (modules/ewm.nix, from emacs/packages.nix) — this module
-  # delivers config, and declares the one option the consumer needs to reach
-  # that build.
+  # be edited without a home-manager switch. The distribution's build site is
+  # emacs/packages.nix: modules/ewm.nix builds it system-side on a graphical
+  # host, and emacs-daemon.nix installs it user-side everywhere else. This
+  # module delivers config, and declares the one option the consumer needs to
+  # reach that build.
   emacsDir = "${config.emanix.src.path}/emacs";
 in
 {

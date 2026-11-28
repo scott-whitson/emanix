@@ -190,6 +190,7 @@ nix develop -c deadnix .
 nix develop -c statix check .
 ./tests/disk-layout.sh
 ./tests/installer-modes.sh
+./tests/gitconfig-writable.sh
 EMACS=$(nix build --no-link --print-out-paths .#emacs)/bin/emacs \
   ./tests/init-guard.sh
 ```

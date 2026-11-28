@@ -10,10 +10,9 @@
 #   sudo fresh-emanix-install
 # with NO host argument installs a machine from templates/default with no
 # consumer flake at all, and the target's host key is minted on the target —
-# which is why carrying no key is correct for this path. A keys-carrying
-# image is the FLEET path: a consumer flake builds one (emanix.installer.flake
-# plus emanix.installer.keysDir), and that script — the keys carrier — owns the
-# --impure build and the store cleanup this one deliberately does not.
+# which is why carrying no key is correct for this path. No image carries a
+# key; a declared host reads its key from a <host>-keys/ medium mounted beside
+# the repo. See docs/decisions/keys-never-in-the-store.md.
 set -euo pipefail
 
 die() { printf '\n\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }

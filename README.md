@@ -104,6 +104,7 @@ patches/                          # ewm patches, applied by modules/ewm.nix
 docs/decisions/                   # maintained: why a value is what it is
 docs/superpowers/                 # frozen design records, never edited to match the present
 .github/workflows/ci.yml          # static checks on every PR, full flake check on main
+.github/workflows/release.yml     # publishes the installer ISO from a date tag
 CONTRIBUTING.md                   # where a file goes, and the rules that are not obvious
 ```
 
@@ -276,14 +277,16 @@ Those checks are EVALUATED, never built: the `role-*` checks take a
 and no closure is realized. Almost all the rest are pure over recorded fixtures
 — no network, no running services.
 
-Three tests under `tests/` are deliberately not checks, and cannot be: they want
-a live filesystem, real subprocess I/O, or a nested `nix eval`.
+Four tests under `tests/` are deliberately not checks, and cannot be: they want
+a live filesystem, real subprocess I/O, a scratch `$HOME`, or a nested
+`nix eval`.
 
 | Test | Needs | Where it runs |
 | --- | --- | --- |
 | `tests/disk-layout.sh` | `nix eval --impure` | CI, and by hand. `checks/disk-layout.nix` covers the fixture diff |
 | `tests/installer-modes.sh` | the installer script, `nix eval` | CI, and by hand |
 | `tests/init-guard.sh` | the distribution's Emacs | CI, and by hand — see below |
+| `tests/gitconfig-writable.sh` | a scratch `$HOME`, no store | CI, and by hand |
 
 The init guard asserts the loader's behaviour against a real `config.el`, so a
 stock Emacs fails it. Run it against the distribution's own build:
@@ -294,6 +297,7 @@ EMACS=$(nix build --no-link --print-out-paths .#emacs)/bin/emacs ./tests/init-gu
 
 `.github/workflows/ci.yml` runs all of it. A cheap job runs on every pull
 request: the linters, a build-free `nix flake check --no-build`, the retired-name
-check, and the two shell tests `disk-layout.sh` and `installer-modes.sh`. A slow
+check, and the three shell tests `disk-layout.sh`, `installer-modes.sh` and
+`gitconfig-writable.sh`. A slow
 job runs on `main`, builds every check (eight of them build Emacs), and then
 runs the init guard.
