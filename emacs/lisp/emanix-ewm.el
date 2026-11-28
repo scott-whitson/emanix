@@ -9,15 +9,6 @@
 ;; tests can load it without this file's EWM side effects.
 (require 'emanix-ewm-screenshot)
 
-(defun emanix/lock-screen ()
-  "Lock the screen with swaylock."
-  (interactive)
-  (if (executable-find "swaylock")
-      (make-process :name "swaylock"
-                    :command '("swaylock" "-f")
-                    :noquery t)
-    (user-error "swaylock is not installed")))
-
 (defconst emanix/ewm--retry-delays '("2 sec" "4 sec" "6 sec" "10 sec" "15 sec")
   "Delays at which `emanix/ewm-start-swayidle' and the touchpad are retried.
 The compositor, and the devices it enumerates, are not up when this loads.")
@@ -172,21 +163,6 @@ Bypassing ORIG is what skips both the token and EWM's log line for it."
                            'ewm--inject-activation-token)
     (advice-add 'ewm--inject-activation-token :around
                 #'emanix/ewm--spawn-without-token-for-polls)))
-
-;;; --- XWayland helper ---
-
-(defun emanix/kill-xwayland ()
-  "Kill all Xwayland processes and remove the X11 socket.
-Useful when the black Xwayland buffer lingers after closing Steam."
-  (interactive)
-  (let ((procs (process-list)))
-    (dolist (p procs)
-      (when (string= (process-name p) "Xwayland")
-        (delete-process p))))
-  ;; Also kill via shell in case it's not an Emacs subprocess
-  (call-process "pkill" nil nil nil "Xwayland")
-  (delete-file "/tmp/.X11-unix/X0" nil)
-  (message "Xwayland killed"))
 
 (defun emanix/ewm-restart ()
   "Save every file buffer, then exit so the tty1 login loop relaunches EWM.

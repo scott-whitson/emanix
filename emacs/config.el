@@ -422,19 +422,6 @@ path-specific groups from the personal layer.")
 
 (meow-global-mode 1)
 
-;; System commands
-(defun emanix/reboot ()
-  "Reboot the system."
-  (interactive)
-  (when (yes-or-no-p "Reboot now? ")
-    (start-process "reboot" nil "sudo" "reboot")))
-
-(defun emanix/shutdown ()
-  "Shut down the system."
-  (interactive)
-  (when (yes-or-no-p "Shut down now? ")
-    (start-process "shutdown" nil "sudo" "shutdown" "now")))
-
 ;; --- Files: dired + dirvish ---
 (require 'dirvish)
 (dirvish-override-dired-mode 1)
