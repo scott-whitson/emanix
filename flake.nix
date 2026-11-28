@@ -241,11 +241,8 @@
           }).mkEmacs { base = emacsPkgs.emacs-unstable-pgtk; };
       };
 
-      # The standalone ISO entry point (nix run .#iso): build the keyless image,
-      # or build then flash it to a device. Bakes THIS flake's store path in as
-      # the reference to build, so the script builds a fixed, pure reference and
-      # works from anywhere — including `nix run github:scott-whitson/emanix#iso`
-      # — without --impure.
+      # The standalone ISO entry point (nix run .#iso). It wraps the script
+      # packages.emanix-iso above builds; that comment carries the reasoning.
       apps.${system}.iso = {
         type = "app";
         program = "${self.packages.${system}.emanix-iso}/bin/emanix-iso";
@@ -356,6 +353,21 @@
 
           palette-contrast = pkgs.runCommand "emanix-palette-contrast" { } ''
             ${pkgs.python3}/bin/python3 ${./tests/contrast-check.py} < ${palettesJson} > $out
+          '';
+
+          # The 26-slot contract every palette owes the generators, plus the
+          # mapping invariants lib/au.nix is the only source of. Same shape as
+          # palette-contrast above, and for the same reason: it is a pure
+          # function of palette data, so it costs nothing on every flake check.
+          # Separate from palette-contrast rather than folded into it because
+          # that script deliberately skips Catppuccin and this one does not —
+          # the structural half of it applies to every palette emanix ships.
+          #
+          # It gates what the MAPPING owns (slot distinctness, ordered ramps,
+          # cursor legibility) and reports au's APCA band without re-deriving
+          # au's panel calibration. See the header of tests/theme-colour.py.
+          palette-colour = pkgs.runCommand "emanix-palette-colour" { } ''
+            ${pkgs.python3}/bin/python3 ${./tests/theme-colour.py} < ${palettesJson} > $out
           '';
 
           # The template a stranger's machine is built from, evaluated on every

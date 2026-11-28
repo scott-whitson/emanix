@@ -176,7 +176,7 @@ checks/         the tests of the distribution
 tests/          the shell and Python tests that the checks call
 patches/        the patches for EWM
 templates/      the template that `nix flake init` uses
-docs/           the frozen design records
+docs/           the maintained records (decisions/) and the frozen ones (superpowers/)
 ```
 
 ## 7. The theme system
@@ -309,6 +309,7 @@ nothing. `checks/check-index.nix` asserts this table names every check.
 | --- | --- |
 | `role-workstation`, `role-server`, `role-wsl` | The enum accepts its three values and the host evaluates (all three are one composition — `role` selects no modules); the `homeModules` seam is exercised too |
 | `palette-contrast` | The colors of every palette have enough contrast |
+| `palette-colour` | Every palette fills the 26-slot contract with distinct colours, ordered ramps and a legible cursor; prints each palette's APCA body-text Lc. Gates the au-themes mapping in `lib/au.nix`. See `tests/theme-colour.py` |
 | `template-host` | The template evaluates, with the compositor module, and a host built from the distribution alone names no consumer `bin/` or checkout. The template is the only thing a new user has |
 | `disk-layout` | The disk layout agrees with the recorded layout |
 | `hardware-gpu` | The GPU option reaches the kernel modules |
@@ -329,8 +330,8 @@ nothing. `checks/check-index.nix` asserts this table names every check.
 | `iso-no-keys` | No key material and no second path is staged into the installer image |
 
 The directory `tests/` holds the shell and Python tests. Some are called by a
-check. Three are not, and cannot be: they want a live filesystem, a real
-subprocess, or a nested `nix eval`.
+check. Four are not, and cannot be: they want a live filesystem, a real
+subprocess, a scratch `$HOME`, or a nested `nix eval`.
 
 - `disk-layout.sh` — `checks/disk-layout.nix` covers the same fixture diff, so
   this file holds only the cases a build sandbox cannot have.
@@ -338,6 +339,8 @@ subprocess, or a nested `nix eval`.
 - `init-guard.sh` — it runs Emacs in batch mode. It needs the distribution's own
   Emacs, because it tests the loader against a real `config.el`:
   `EMACS=$(nix build --no-link --print-out-paths .#emacs)/bin/emacs ./tests/init-guard.sh`
+- `gitconfig-writable.sh` — it needs a scratch `$HOME` and no store, because it
+  pins what happens when home-manager's managed git config is read-only.
 
 The file `.github/workflows/ci.yml` runs all of them. A cheap job runs on every
 pull request: it evaluates every check with `nix flake check --no-build`, builds

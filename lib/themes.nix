@@ -10,7 +10,31 @@ rec {
   # Or from a host config:
   #   (emanixLib.theme { inherit pkgs; }).mkTheme "catppuccin-mocha" palettes.catppuccin-mocha
 
-  palettes = {
+  # au-themes' 18 calibrated palettes, mapped onto the 26 slot names below.
+  # The mapping is code rather than a rename because au names its colours by
+  # modus ramp role and those names carry no stable hue; lib/au.nix carries
+  # the measurement and the reason the accents are authored against au's
+  # semantic roles instead.
+  #
+  # These arrive already shaped like the hand-written palettes underneath —
+  # `variant`, `emacsTheme`, `colors` — so every generator in this file
+  # renders them with no branch.
+  #
+  # KNOWN GAP, Emacs only. The six generators below render au's mapped
+  # colours, but Emacs does not: emanix-theme.el derives 11 modus palette
+  # overrides from colors.toml (bg-main, fg-main, the tab bar, the mode
+  # line), and au palettes name `modus-vivendi`/`modus-operandi` as their
+  # host theme, so Emacs draws modus's own syntax colours over au's
+  # background. Under `au-salina-night` the terminal and Emacs therefore
+  # disagree on every token colour. Closing it means emitting a modus
+  # override alist built from au's ramp (which lib/au.nix reads but no
+  # longer exports) into each theme directory, next to colors.toml, and
+  # having emanix-theme.el prefer it when present. Until then, treat the au
+  # palettes as terminal-and-tooling themes, not as full replacements for
+  # catppuccin-mocha.
+  auPalettes = (import ./au.nix { inherit pkgs lib; }).mapped;
+
+  palettes = auPalettes // {
     catppuccin-mocha = {
       variant = "dark";
       # The Emacs theme package this palette maps to. Not derivable from

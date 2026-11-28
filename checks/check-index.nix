@@ -2,15 +2,15 @@
 #
 # A check nobody can find is a check nobody runs, and a table that names a
 # renamed check is a dead pointer. This asserts the two agree, so adding a check
-# without documenting it fails the build. Same reasoning as `fleet-ports` in the
-# consuming repository: one table, and a check that the readers still read it.
+# without documenting it fails the build: one table, and a check that the readers
+# still read it.
 { pkgs }:
 let
   inherit (pkgs) lib;
   root = ./..;
 
   # The checks that are not a file in checks/: they are inline in flake.nix.
-  inline = [ "role-workstation" "role-server" "role-wsl" "palette-contrast" ];
+  inline = [ "role-workstation" "role-server" "role-wsl" "palette-contrast" "palette-colour" ];
 
   # Files in checks/ that are not checks. `stub-hardware.nix` is the fixture the
   # role-* checks compose a throwaway host against, not a check in its own right.
