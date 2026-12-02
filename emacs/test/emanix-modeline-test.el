@@ -27,7 +27,7 @@ on any of it, so pin them and assert the whole string exactly."
   (emanix-modeline-test--rendering
     (let ((emanix/modeline-extra-segments (list (lambda () "ib✓"))))
       (emanix/modeline--render)
-      (should (equal emanix/modeline-status "vol   ib✓   CLOCK")))))
+      (should (equal emanix/modeline-status "ib✓   vol   CLOCK")))))
 
 (ert-deftest emanix-modeline-drops-nil-extra-segments ()
   "A segment function returning nil contributes nothing, like wifi/battery.
@@ -36,15 +36,29 @@ No stray separator is left where it would have been."
     (let ((emanix/modeline-extra-segments
            (list (lambda () nil) (lambda () "shown"))))
       (emanix/modeline--render)
-      (should (equal emanix/modeline-status "vol   shown   CLOCK")))))
+      (should (equal emanix/modeline-status "shown   vol   CLOCK")))))
 
 (ert-deftest emanix-modeline-extra-segments-precede-the-clock ()
-  "Extras join the system-state group; clock and battery stay the right anchor."
+  "Extras join the system-state group; volume, battery and clock stay right."
   (emanix-modeline-test--rendering
     (let ((emanix/modeline-extra-segments (list (lambda () "MARKER"))))
       (emanix/modeline--render)
       (should (< (string-match-p "MARKER" emanix/modeline-status)
                  (string-match-p "CLOCK" emanix/modeline-status))))))
+
+(ert-deftest emanix-modeline-volume-and-battery-sit-left-of-the-clock ()
+  "The speaker and the battery are both inside the tail, left of the clock.
+The clock is the anchor the eye lands on; the knob and the charge reading it
+is read against belong beside it, not outboard of it."
+  (emanix-modeline-test--rendering
+    (let ((emanix/modeline-extra-segments (list (lambda () "MARKER"))))
+      (cl-letf (((symbol-function 'emanix/modeline--battery) (lambda () "BATT")))
+        (emanix/modeline--render)
+        (should (equal emanix/modeline-status "MARKER   vol   BATT   CLOCK"))
+        (should (< (string-match-p "vol" emanix/modeline-status)
+                   (string-match-p "BATT" emanix/modeline-status)))
+        (should (< (string-match-p "BATT" emanix/modeline-status)
+                   (string-match-p "CLOCK" emanix/modeline-status)))))))
 
 (ert-deftest emanix-modeline-survives-a-signalling-extra-segment ()
   "A consumer segment that signals is dropped, not propagated.
@@ -54,7 +68,7 @@ timer takes the status bar and the redraw down with it."
     (let ((emanix/modeline-extra-segments
            (list (lambda () (error "boom")) (lambda () "survivor"))))
       (emanix/modeline--render)
-      (should (equal emanix/modeline-status "vol   survivor   CLOCK")))))
+      (should (equal emanix/modeline-status "survivor   vol   CLOCK")))))
 
 (ert-deftest emanix-modeline-extra-segments-defaults-empty ()
   "The distribution ships no extras of its own."
@@ -65,6 +79,22 @@ timer takes the status bar and the redraw down with it."
 ;; the render does to the frame is paid by every managed client -- a Ghostty
 ;; window is resized by a repaint it had no part in. The next three tests fix
 ;; the cost of a tick.
+
+(ert-deftest emanix-modeline-cpu-and-ram-appear-only-under-load ()
+  "cpu and ram are silent until they are worse than `emanix/modeline-threshold'.
+The bar is a status line, not a dashboard.  Strictly worse: the threshold is
+the last quiet value, not the first loud one."
+  (emanix-modeline-test--rendering
+    (let ((emanix/modeline-threshold 75)
+          (emanix/modeline-extra-segments nil))
+      (cl-letf (((symbol-function 'emanix/modeline--cpu) (lambda () 75))
+                ((symbol-function 'emanix/modeline--ram) (lambda () 75)))
+        (emanix/modeline--render)
+        (should (equal emanix/modeline-status "vol   CLOCK")))
+      (cl-letf (((symbol-function 'emanix/modeline--cpu) (lambda () 76))
+                ((symbol-function 'emanix/modeline--ram) (lambda () 76)))
+        (emanix/modeline--render)
+        (should (equal emanix/modeline-status "cpu 76%   ram 76%   vol   CLOCK"))))))
 
 (ert-deftest emanix-modeline-repaints-every-tick-even-when-unchanged ()
   "Every tick marks the tab bar for repaint, unchanged status or not.
@@ -106,7 +136,7 @@ compositor."
                 ((symbol-function 'make-process)
                  (lambda (&rest _) (error "render forked"))))
         (emanix/modeline--render)
-        (should (equal emanix/modeline-status "vol   wifi✗   CLOCK"))))))
+        (should (equal emanix/modeline-status "wifi✗   vol   CLOCK"))))))
 
 (ert-deftest emanix-modeline-wifi-segment-maps-operstate ()
   "Associated renders nothing; anything else renders the marker.

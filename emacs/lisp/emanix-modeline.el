@@ -2,7 +2,10 @@
 
 
 ;; EWM has no status bar; these segments replace the old desktop status bar:
-;; volume/mute, wifi, cpu%, ram%, gpu%, clock, battery.
+;; wifi, cpu%, ram%, gpu%, volume/mute, battery, clock.  The clock is the
+;; anchor at the right edge, and the speaker and the charge reading sit to its
+;; left: they are what you compare the time against, not news that pushes it
+;; inboard.
 ;; Everything reads sysfs/procfs except volume, which needs `wpctl'. Nothing
 ;; here forks at the render cadence: under EWM a fork is also an
 ;; xdg-activation token and a journal line (see emanix-ewm.el), and wifi's
@@ -32,8 +35,11 @@ a human turns a knob -- so it polls on its own slow timer rather than at
 `emanix/modeline-interval'."
   :type 'integer)
 
-(defcustom emanix/modeline-threshold 25
-  "Minimum percent before cpu/ram/gpu segments are shown."
+(defcustom emanix/modeline-threshold 75
+  "Minimum percent before cpu/ram/gpu segments are shown.
+A machine at 30 % is not news, and a segment that is always true is a
+segment you stop reading.  75 is the point where the answer to why this
+machine is slow is already on the bar."
   :type 'integer)
 
 (defcustom emanix/modeline-battery-hide-capacity 99
@@ -49,8 +55,8 @@ silent when there is nothing to say.
 This is the CONSUMER extension point. The distribution ships none of
 its own: a consuming flake's personal.el registers here instead of
 advising `emanix/modeline--render', which is private and moves.
-Segments render after gpu and before the clock, so clock and battery
-remain the fixed right-hand anchor."
+Segments render after gpu and before the volume segment, so volume,
+battery and clock remain the fixed right-hand anchor."
   :type '(repeat function))
 
 (defvar emanix/modeline-status ""
@@ -237,8 +243,7 @@ resize, on a timer."
           #'identity
           (delq nil
                 (append
-                 (list (emanix/modeline--volume-segment)
-                       emanix/modeline--wifi-status
+                 (list emanix/modeline--wifi-status
                        (let ((cpu (emanix/modeline--cpu)))
                          (when (> cpu emanix/modeline-threshold)
                            (format "cpu %d%%" cpu)))
@@ -250,8 +255,12 @@ resize, on a timer."
                            (when (> gpu emanix/modeline-threshold)
                              (format "gpu %s%%" g)))))
                  (emanix/modeline--extra-segments)
-                 (list (emanix/modeline--clock)
-                       (emanix/modeline--battery))))
+                 ;; Volume, then battery, then the clock.  The clock is the anchor
+                 ;; at the right edge; the knob and the charge reading it is read
+                 ;; against belong to its left, not outboard of it.
+                 (list (emanix/modeline--volume-segment)
+                       (emanix/modeline--battery)
+                       (emanix/modeline--clock))))
           "   ")))
     (setq emanix/modeline-status status)
     (force-mode-line-update t)))
