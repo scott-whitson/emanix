@@ -216,7 +216,8 @@ capability, see this file's header."
           (emanix/agent-shell--sync-from-disk path))))))
 
 (defun emanix/agent-shell--submit-advice (&rest _)
-  "Save modified project buffers before submitting, per `emanix/agent-shell-save-before-prompt'."
+  "Save modified project buffers before submitting, per `emanix/agent-shell-save-before-prompt'.
+Also on `arc-chat-before-send-hook', for ARC's chat buffers."
   (when emanix/agent-shell-save-before-prompt
     (when-let* ((saved (emanix/agent-shell--save-project-buffers default-directory)))
       ;; The forced save is a cost the spec asks the user to accept, so it is
@@ -228,28 +229,51 @@ capability, see this file's header."
   "Return the session name and cumulative cost for the mode line.
 
 The ACP adapter reports cumulative cost through agent-shell's existing
-`:usage' state.  Keep this renderer read-only and tolerant of adapters that do
+`:usage' state, and through ARC's `arc-session-usage-summary' in an ARC
+chat buffer.  Keep this renderer read-only and tolerant of adapters that do
 not report either value: Claude and older pi-acp sessions should retain their
 normal mode line rather than signal during redisplay."
-  (when (derived-mode-p 'agent-shell-mode)
-    (let* ((state (agent-shell--state))
-           (title (map-nested-elt state '(:session :title)))
-           (usage (or (map-elt state :usage) '()))
-           (amount (map-elt usage :cost-amount))
-           (currency (or (map-elt usage :cost-currency) "$"))
-           (parts nil))
-      (when (and (stringp title)
-                 (not (string-empty-p title))
-                 (not (string= title "Untitled")))
-        (push (propertize (format "Session: %s" title)
-                          'face 'agent-shell-session-title)
-              parts))
-      (when (numberp amount)
-        (push (propertize (format "Cost: %s%.3f" currency amount)
-                          'face 'agent-shell-secondary)
-              parts))
-      (when parts
-        (concat "  " (mapconcat #'identity (nreverse parts) "  "))))))
+  (pcase-let
+      ((`(,title ,amount ,currency ,title-face ,cost-face)
+        (cond
+         ((derived-mode-p 'agent-shell-mode)
+          (let* ((state (agent-shell--state))
+                 (usage (or (map-elt state :usage) '())))
+            (list (map-nested-elt state '(:session :title))
+                  (map-elt usage :cost-amount) (map-elt usage :cost-currency)
+                  'agent-shell-session-title 'agent-shell-secondary)))
+         ((derived-mode-p 'arc-chat-mode)
+          (when-let* ((session (emanix/arc-chat--session)))
+            (let ((usage (arc-session-usage-summary session)))
+              (list (arc-session-title session)
+                    (plist-get usage :cost) (plist-get usage :currency)
+                    'arc-chat-session-title 'arc-secondary))))))
+       (parts nil))
+    (when (and (stringp title)
+               (not (string-empty-p title))
+               (not (string= title "Untitled")))
+      (push (propertize (format "Session: %s" title) 'face title-face)
+            parts))
+    (when (numberp amount)
+      (push (propertize (format "Cost: %s%.3f" (or currency "$") amount)
+                        'face cost-face)
+            parts))
+    (when parts
+      (concat "  " (mapconcat #'identity (nreverse parts) "  ")))))
+
+(declare-function arc-session-all "arc-session")
+(declare-function arc-session-title "arc-session")
+(declare-function arc-session-usage-summary "arc-session")
+(declare-function arc-chat-buffer "arc-chat")
+
+(defun emanix/arc-chat--session ()
+  "Return the ARC session the current chat buffer shows, or nil.
+ARC has no public buffer-to-session accessor, so this asks each session
+for its chat buffer.  There are a handful of sessions, so the search is
+cheap enough for redisplay."
+  (let ((buffer (current-buffer)))
+    (seq-find (lambda (session) (eq (arc-chat-buffer session) buffer))
+              (arc-session-all))))
 
 (defvar-local emanix/agent-shell--subscription nil
   "Token for this shell buffer's tool-call-update subscription, if any.")
@@ -258,7 +282,8 @@ normal mode line rather than signal during redisplay."
   "Non-nil after the agent-shell status segment was added to this buffer.")
 
 (defun emanix/agent-shell--install-bottom-bar-status ()
-  "Add session name and cumulative cost to this shell's bottom mode line."
+  "Add session name and cumulative cost to this shell's bottom mode line.
+Also on `arc-chat-mode-hook', for ARC's chat buffers."
   (unless emanix/agent-shell--bottom-bar-installed
     (setq-local mode-line-misc-info
                 (append mode-line-misc-info
@@ -386,10 +411,16 @@ later needs no restart."
      "No pi ACP adapter on PATH.  Install one and point `agent-shell-pi-acp-command' at it")))
 
 ;; C-c p lives HERE, not beside its two siblings in config.el, because the
-;; guard above is the binding: what the key does depends on whether an adapter
-;; is installed, and that knowledge belongs with the rest of the agent-shell
-;; glue. config.el carries a pointer at the C-c C-' / C-c r site.
-(global-set-key (kbd "C-c p") #'emanix/agent-shell-pi)
+;; agent-shell and ARC glue for pi both live here. config.el carries a pointer
+;; at the C-c C-' / C-c r site.
+;;
+;; It starts an ARC pi session now. ARC refuses with a `user-error' naming the
+;; program when pi-bolt is not on PATH (whistle), the same job the guard above
+;; does for agent-shell. `emanix/agent-shell-pi' stays defined and reachable
+;; by M-x until agent-shell is removed.
+(autoload 'arc-session-new-pi "arc-sessions"
+  "Start an ARC pi session; with a prefix argument, ask where." t)
+(global-set-key (kbd "C-c p") #'arc-session-new-pi)
 
 (defun emanix/agent-shell--sleep-block-latch (block-sleep &rest args)
   "Call BLOCK-SLEEP with ARGS, latching the sleep inhibit off if it fails.
@@ -455,6 +486,12 @@ Emacs (or set the variable back to t) to pick the feature up again."
   (when (fboundp 'system-sleep-block-sleep)
     (advice-add 'system-sleep-block-sleep :around
                 #'emanix/agent-shell--sleep-block-latch)))
+
+(with-eval-after-load 'arc-chat
+  (add-hook 'arc-chat-mode-hook #'emanix/agent-shell--install-bottom-bar-status)
+  ;; The chat buffer runs in its session's project, as an agent shell does,
+  ;; so the agent-shell advice serves ARC unchanged.
+  (add-hook 'arc-chat-before-send-hook #'emanix/agent-shell--submit-advice))
 
 (with-eval-after-load 'agent-shell-anthropic
   ;; `executable-find', not a store path: this file is out-of-store live elisp

@@ -202,6 +202,25 @@
       (delete-directory elsewhere t))
     (should (equal seen (file-name-as-directory elsewhere)))))
 
+;; The ARC glue reads sessions through ARC's public functions only, and ARC is
+;; not on `load-path' here, so they are stubbed. A session is stood in for by
+;; a symbol.
+(ert-deftest emanix/arc-chat-bottom-bar-shows-title-and-cost ()
+  (let ((chat (generate-new-buffer " *emanix-arc-chat-test*")))
+    (unwind-protect
+        (cl-letf (((symbol-function 'derived-mode-p)
+                   (lambda (&rest modes) (memq 'arc-chat-mode (flatten-tree modes))))
+                  ((symbol-function 'arc-session-all) (lambda () '(mine)))
+                  ((symbol-function 'arc-chat-buffer) (lambda (_) chat))
+                  ((symbol-function 'arc-session-title) (lambda (_) "fix it"))
+                  ((symbol-function 'arc-session-usage-summary)
+                   (lambda (_) '(:used 1 :size 2 :cost 0.5 :currency "USD"))))
+          (with-current-buffer chat
+            (should (equal (substring-no-properties
+                            (emanix/agent-shell--bottom-bar-status))
+                           "  Session: fix it  Cost: USD0.500"))))
+      (kill-buffer chat))))
+
 ;; agent-shell's own defcustom, declared here so these tests can `let'-bind it
 ;; under a batch Emacs where agent-shell is not loadable. checks/agent-shell-api.nix
 ;; is what asserts the real one still exists.

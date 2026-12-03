@@ -417,7 +417,8 @@ path-specific groups from the personal layer.")
 ;; event with `read-event', below the keymaps entirely, so `C-c C-q ESC'
 ;; delivers a literal ESC whatever meow has bound. agent-shell has no such
 ;; conflict — ESC leaving insert state is what a comint transcript should do.
-(dolist (mode '(ghostel-mode agent-shell-mode))
+;; ARC's chat buffer (`arc-chat-mode') is the same kind of transcript.
+(dolist (mode '(ghostel-mode agent-shell-mode arc-chat-mode))
   (add-to-list 'meow-mode-state-list (cons mode 'insert)))
 
 (meow-global-mode 1)
@@ -847,11 +848,21 @@ Each cdr is verified to render at the default face's cell width.")
 ;; on another tree otherwise means dired-ing there first. A bare press is
 ;; identical to the upstream command, and C-u on this key did nothing before
 ;; (upstream takes no prefix argument), so no keystroke changes meaning.
-(global-set-key (kbd "C-c C-'") #'emanix/agent-shell-claude)
-;; C-c p (pi) is bound in lisp/emanix-agent-shell.el, not here: it needs the
-;; adapter-present guard that lives with the rest of the agent-shell glue.
-;; C-c r sends the active region to the agent shell.
-(global-set-key (kbd "C-c r") #'agent-shell-send-region)
+;;
+;; Moved to ARC's chat on 2026-12-02: the keys start ARC sessions and send to
+;; ARC's chat buffer. `arc-session-new-claude' keeps the C-u behaviour above
+;; (ask for a directory, start in its project root) and asks no title. The
+;; agent-shell commands stay reachable by M-x until agent-shell is removed.
+;; The checkout has no generated autoloads, so these name their files.
+(autoload 'arc-session-new-claude "arc-sessions"
+  "Start an ARC Claude session; with a prefix argument, ask where." t)
+(autoload 'arc-chat-send-region "arc-chat"
+  "Quote the region into an ARC session's prompt." t)
+(global-set-key (kbd "C-c C-'") #'arc-session-new-claude)
+;; C-c p (pi) is bound in lisp/emanix-agent-shell.el, not here: it lives with
+;; the rest of the agent glue.
+;; C-c r sends the active region to the ARC chat buffer.
+(global-set-key (kbd "C-c r") #'arc-chat-send-region)
 
 ;; Frame title must ALWAYS contain "emacs": GlazeWM's ignore rule on the
 ;; work laptop matches WSLg windows by title to leave the Emacs frame
@@ -918,16 +929,14 @@ Each cdr is verified to render at the default face's cell width.")
     ;; `emanix/ewm-bind-slot-keys'.
     (when (fboundp 'emanix/ewm-bind-slot-keys)
       (emanix/ewm-bind-slot-keys ewm-mode-map))
-    ;; Super+Shift+Enter: the Claude agent shell, from any slot. Was pi in a
-    ;; Ghostty window until 2026-09-07 — the agent is a buffer now, so this
-    ;; summons a buffer.
+    ;; Super+Shift+Enter: a new ARC Claude session, from any slot. Was pi in
+    ;; a Ghostty window until 2026-09-07, then agent-shell's Claude until
+    ;; 2026-12-02 — the agent is a buffer now, so this summons a buffer.
     ;;
-    ;; Stays on the upstream command rather than emanix/agent-shell-claude
-    ;; (which C-c C-' uses): this is an INTERCEPTED key, so no C-u can precede
-    ;; it — the prefix keystroke would go to the focused Wayland surface — and
-    ;; the wrapper's only added behaviour is the prefixed one.
-    (define-key ewm-mode-map (kbd "s-S-<return>")
-      #'agent-shell-anthropic-start-claude-code)
+    ;; This is an INTERCEPTED key, so no C-u can precede it — the prefix
+    ;; keystroke would go to the focused Wayland surface — so it always
+    ;; starts in the current tree.
+    (define-key ewm-mode-map (kbd "s-S-<return>") #'arc-session-new-claude)
     (when (fboundp 'ewm--send-intercept-keys)
       (ewm--send-intercept-keys))))
 
