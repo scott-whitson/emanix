@@ -414,13 +414,14 @@ later needs no restart."
 ;; agent-shell and ARC glue for pi both live here. config.el carries a pointer
 ;; at the C-c C-' / C-c r site.
 ;;
-;; It starts an ARC pi session now. ARC refuses with a `user-error' naming the
-;; program when pi-bolt is not on PATH (whistle), the same job the guard above
-;; does for agent-shell. `emanix/agent-shell-pi' stays defined and reachable
-;; by M-x until agent-shell is removed.
-(autoload 'arc-session-new-pi "arc-sessions"
-  "Start an ARC pi session; with a prefix argument, ask where." t)
-(global-set-key (kbd "C-c p") #'arc-session-new-pi)
+;; Since 2026-12-03 it runs the same command as C-c C-', `arc-session-new':
+;; ARC has one way to start a session, and the agent (Claude or pi) is a
+;; choice in its C-u picker, which lists only agents on PATH. The key stays
+;; for muscle memory. `emanix/agent-shell-pi' stays defined and reachable by
+;; M-x until agent-shell is removed.
+(autoload 'arc-session-new "arc-sessions"
+  "Start an ARC session; with a prefix argument, pick agent, model and place." t)
+(global-set-key (kbd "C-c p") #'arc-session-new)
 
 (defun emanix/agent-shell--sleep-block-latch (block-sleep &rest args)
   "Call BLOCK-SLEEP with ARGS, latching the sleep inhibit off if it fails.

@@ -850,15 +850,17 @@ Each cdr is verified to render at the default face's cell width.")
 ;; (upstream takes no prefix argument), so no keystroke changes meaning.
 ;;
 ;; Moved to ARC's chat on 2026-12-02: the keys start ARC sessions and send to
-;; ARC's chat buffer. `arc-session-new-claude' keeps the C-u behaviour above
-;; (ask for a directory, start in its project root) and asks no title. The
-;; agent-shell commands stay reachable by M-x until agent-shell is removed.
-;; The checkout has no generated autoloads, so these name their files.
-(autoload 'arc-session-new-claude "arc-sessions"
-  "Start an ARC Claude session; with a prefix argument, ask where." t)
+;; ARC's chat buffer. Since 2026-12-03 every key runs the one command,
+;; `arc-session-new': a bare press starts the agent and model used last, in
+;; the current project, with no questions; C-u picks an agent and model, then
+;; a directory. The agent-shell commands stay reachable by M-x until
+;; agent-shell is removed. The checkout has no generated autoloads, so these
+;; name their files.
+(autoload 'arc-session-new "arc-sessions"
+  "Start an ARC session; with a prefix argument, pick agent, model and place." t)
 (autoload 'arc-chat-send-region "arc-chat"
   "Quote the region into an ARC session's prompt." t)
-(global-set-key (kbd "C-c C-'") #'arc-session-new-claude)
+(global-set-key (kbd "C-c C-'") #'arc-session-new)
 ;; C-c p (pi) is bound in lisp/emanix-agent-shell.el, not here: it lives with
 ;; the rest of the agent glue.
 ;; C-c r sends the active region to the ARC chat buffer.
@@ -929,14 +931,14 @@ Each cdr is verified to render at the default face's cell width.")
     ;; `emanix/ewm-bind-slot-keys'.
     (when (fboundp 'emanix/ewm-bind-slot-keys)
       (emanix/ewm-bind-slot-keys ewm-mode-map))
-    ;; Super+Shift+Enter: a new ARC Claude session, from any slot. Was pi in
+    ;; Super+Shift+Enter: a new ARC session (agent and model used last), from any slot. Was pi in
     ;; a Ghostty window until 2026-09-07, then agent-shell's Claude until
     ;; 2026-12-02 — the agent is a buffer now, so this summons a buffer.
     ;;
     ;; This is an INTERCEPTED key, so no C-u can precede it — the prefix
     ;; keystroke would go to the focused Wayland surface — so it always
     ;; starts in the current tree.
-    (define-key ewm-mode-map (kbd "s-S-<return>") #'arc-session-new-claude)
+    (define-key ewm-mode-map (kbd "s-S-<return>") #'arc-session-new)
     (when (fboundp 'ewm--send-intercept-keys)
       (ewm--send-intercept-keys))))
 
