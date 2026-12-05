@@ -130,8 +130,7 @@ not a guarantee."
 ROOT is an expanded directory name ending in a slash.  The caller's root
 comes from the shell buffer's `default-directory', which upstream's
 `agent-shell-cwd' falls back to when `project-current' returns nil -- reachable
-by starting a shell from *scratch*, and by the s-S-<return> binding that is
-advertised as working from any slot.  Saving under $HOME would then commit the
+by starting a shell from *scratch*.  Saving under $HOME would then commit the
 org-roam vault and every other unsaved buffer in the session, which is not a
 cost anyone opted into by pressing RET in a chat buffer."
   (let ((home (file-name-as-directory (expand-file-name "~"))))
@@ -409,19 +408,6 @@ later needs no restart."
       (call-interactively #'agent-shell-pi-start-agent)
     (user-error
      "No pi ACP adapter on PATH.  Install one and point `agent-shell-pi-acp-command' at it")))
-
-;; C-c p lives HERE, not beside its two siblings in config.el, because the
-;; agent-shell and ARC glue for pi both live here. config.el carries a pointer
-;; at the C-c C-' / C-c r site.
-;;
-;; Since 2026-12-03 it runs the same command as C-c C-', `arc-session-new':
-;; ARC has one way to start a session, and the agent (Claude or pi) is a
-;; choice in its C-u picker, which lists only agents on PATH. The key stays
-;; for muscle memory. `emanix/agent-shell-pi' stays defined and reachable by
-;; M-x until agent-shell is removed.
-(autoload 'arc-session-new "arc-sessions"
-  "Start an ARC session; with a prefix argument, pick agent, model and place." t)
-(global-set-key (kbd "C-c p") #'arc-session-new)
 
 (defun emanix/agent-shell--sleep-block-latch (block-sleep &rest args)
   "Call BLOCK-SLEEP with ARGS, latching the sleep inhibit off if it fails.

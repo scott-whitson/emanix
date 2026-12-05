@@ -62,9 +62,7 @@ visible symptoms pointed somewhere other than the fault."
       (tab-bar-mode 1))
   (error (message "fallback: tab-bar setup failed: %S" e)))
 
-;; Slot keys only — config.el's `with-eval-after-load 'ewm' block also binds
-;; s-S-<return> (a new ARC Claude session), which this
-;; file requires, so those are deliberately left out here. EWM's own keymap
+;; Slot keys only. EWM's own keymap
 ;; already provides s-d and s-<arrows>, so the launcher and directional
 ;; navigation survive without any of this; only slot switching was M-x-only
 ;; before this block existed.
