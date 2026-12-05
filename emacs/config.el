@@ -400,7 +400,7 @@ path-specific groups from the personal layer.")
 (meow-setup)
 
 ;; Terminal and agent buffers start in INSERT (2026-09-11). Neither
-;; `ghostel-mode' nor `agent-shell-mode' names itself here, so meow walks
+;; `ghostel-mode' nor `arc-chat-mode' names itself here, so meow walks
 ;; `derived-mode-parent' until it lands on `fundamental-mode' — which the
 ;; default `meow-mode-state-list' maps to NORMAL. Both therefore opened with
 ;; their input keys captured: `j' in a ghostel buffer ran `meow-next' instead
@@ -415,10 +415,9 @@ path-specific groups from the personal layer.")
 ;; less's quit). Accepted rather than worked around, because ghostel already
 ;; ships the escape hatch: `C-c C-q' (`ghostel-send-next-key') takes the next
 ;; event with `read-event', below the keymaps entirely, so `C-c C-q ESC'
-;; delivers a literal ESC whatever meow has bound. agent-shell has no such
-;; conflict — ESC leaving insert state is what a comint transcript should do.
-;; ARC's chat buffer (`arc-chat-mode') is the same kind of transcript.
-(dolist (mode '(ghostel-mode agent-shell-mode arc-chat-mode))
+;; delivers a literal ESC whatever meow has bound. ARC's chat buffer has no
+;; such conflict — ESC leaving insert state is what a transcript should do.
+(dolist (mode '(ghostel-mode arc-chat-mode))
   (add-to-list 'meow-mode-state-list (cons mode 'insert)))
 
 (meow-global-mode 1)
@@ -536,7 +535,7 @@ path-specific groups from the personal layer.")
   ;; (list org-attach-id-dir) is still wanted. Must precede the autosync call:
   ;; that kicks off a sync immediately.
   (add-to-list 'org-roam-file-exclude-regexp "\\.stversions/")
-  ;; agent-shell-crew queues (and their archives) live in an agents/ dir under
+  ;; arc-crew queues (and their archives) live in an agents/ dir under
   ;; the org tree so they sync and show in the agenda, but they are not notes:
   ;; 0 nodes and 0 links on 2026-11-19. One archive reached 10 MB / 8k headings
   ;; and its re-parse in the startup sync outlasted systemd's 90s start timeout,
@@ -722,7 +721,7 @@ base name, hence the `file-name-nondirectory' before the prefix test."
 ;; openrouter cost, the quarterly tracker) moved to the consumer on 2026-09-20;
 ;; they ship in the consumer's personal-lisp layer and load from
 ;; personal.el, which config.el loads LAST at the bottom of this file.
-(dolist (feature '(emanix-theme emanix-modeline emanix-launcher emanix-agent-shell emanix-prose emanix-web))
+(dolist (feature '(emanix-theme emanix-modeline emanix-launcher emanix-arc-chat emanix-prose emanix-web))
   (require feature nil :no-error))
 ;; Prose rendering — markdown and org files read as documents, not source.
 ;; C-c z toggles back to raw monospace for heavy editing. Chosen 2026-08-17;
@@ -837,28 +836,11 @@ Each cdr is verified to render at the default face's cell width.")
 ;; itself replaced.
 (add-hook 'ghostel-mode-hook #'emanix/terminal-fix-glyph-widths)
 
-;; Agent shell (ACP) — Claude Code and pi as Emacs buffers, configured in
-;; lisp/emanix-agent-shell.el. Replaced claude-code-ide.el on 2026-09-07:
-;; that put Claude in an Emacs *window* but the window held a terminal, so the
-;; transcript had no isearch, no yank, no capture. C-c C-' keeps its job.
-;;
-;; Bound to the wrapper, not to agent-shell-anthropic-start-claude-code
-;; directly, so that C-u C-c C-' can prompt for a directory: a shell's cwd
-;; comes from the buffer you press this in and is fixed at start, so an agent
-;; on another tree otherwise means dired-ing there first. A bare press is
-;; identical to the upstream command, and C-u on this key did nothing before
-;; (upstream takes no prefix argument), so no keystroke changes meaning.
-;;
-;; Moved to ARC's chat on 2026-12-02: the keys start ARC sessions and send to
-;; ARC's chat buffer. Since 2026-12-03 every key runs the one command,
-;; `arc-session-new': a bare press starts the agent and model used last, in
-;; the current project, with no questions; C-u picks an agent and model, then
-;; a directory. Since 2026-12-05 C-c C-' opens the sessions pane instead, and
-;; C-c p is gone: the pane's first two rows start a session in the current
-;; project or in ~, and the rows below resume one, so one key covers every
-;; start. The agent-shell commands stay reachable by M-x until agent-shell is
-;; removed. The checkout has no generated autoloads, so these name their
-;; files.
+;; Agents — Claude Code and pi as Emacs buffers, through ARC's chat (glue in
+;; lisp/emanix-arc-chat.el). C-c C-' opens the sessions pane: its first two
+;; rows start a session in the current project or in ~, and the rows below
+;; resume one, so one key covers every start. C-c p is unbound. The checkout
+;; has no generated autoloads, so these name their files.
 (autoload 'arc-session-new "arc-sessions"
   "Start an ARC session; with a prefix argument, pick agent, model and place." t)
 (autoload 'arc-sessions "arc-sessions"

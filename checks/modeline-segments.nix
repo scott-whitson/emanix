@@ -3,7 +3,7 @@
 # nothing in the distribution uses it, so without this check the seam would be
 # asserted only by the one consumer that happens to have a checkout.
 #
-# No agent-shell, no network, no systemd -- the render path reads procfs and
+# No ARC, no network, no systemd -- the render path reads procfs and
 # sysfs only, which a plain batch Emacs has.
 { pkgs, ... }:
 pkgs.runCommand "modeline-segment-tests" { } ''

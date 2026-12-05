@@ -5,9 +5,8 @@
 # markdown-modern.  The test depends on org, visual-fill-column,
 # org-modern and org-appear.
 #
-# `pkgs' HERE IS NOT THE FLAKE'S `pkgs'. As with checks/agent-shell-api.nix,
-# flake.nix passes it the shared overlay-extended `emacsPkgs', defined in the
-# checks `let'.
+# `pkgs' HERE IS NOT THE FLAKE'S `pkgs'. flake.nix passes it the shared
+# overlay-extended `emacsPkgs', defined in the checks `let'.
 { pkgs, ... }:
 let
   emacsPackages = pkgs.emacsPackagesFor pkgs.emacs-unstable-nox;

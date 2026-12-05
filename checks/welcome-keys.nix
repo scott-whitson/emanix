@@ -58,8 +58,7 @@ let
   #    grep -oE reimplemented WITHOUT a per-character recursion. Nix has no tail
   #    calls, and one frame per character put this within ~1200 frames of
   #    max-call-depth (10000) on an 8769-character buffer that is expected to
-  #    grow -- checks/agent-shell-glue.nix chose builtins.split over a character
-  #    walk for the same reason.
+  #    grow.
   #
   #    Splitting on `C-' is the same leftmost, non-overlapping scan: a key can
   #    only begin where `C-' appears, the pattern is anchored at the start of
@@ -99,8 +98,8 @@ let
     ''.*(global-set-key|keymap-global-set|keymap-set|define-key|bind-key)[^"]*"${literalKey key}".*'';
 
   problems = [
-    # 1. No absolute home path. Same rule as checks/agent-shell-glue.nix, same
-    #    reason.
+    # 1. No absolute home path, ever. The distro cannot know the operator's
+    #    name.
     {
       ok = !(anyLineMatches ''.*"/home/[a-z].*'' welcomeLines);
       message = ''emanix-welcome.el contains an absolute home path; derive it from $HOME'';

@@ -79,21 +79,8 @@ let
     org-modern # bullets, block framing, tag/timestamp styling for org
     org-appear # reveal org emphasis markers at point
 
-    # --- Agent shell (ACP) ---
-    # Claude Code and pi as Emacs buffers rather than terminals. agent-shell
-    # speaks ACP -- "LSP for coding agents" -- to the real CLI, so CLAUDE.md,
-    # skills, plugins, hooks and settings permissions all still apply.
-    #
-    # Replaced claude-code-ide.el on 2026-09-07, which was a terminal in a side
-    # window and needed websocket + web-server for its MCP server. Those two
-    # had no other consumer and left with it; so did the Emacs MCP tools it
-    # exposed (xref, imenu, project), a deliberate trade recorded in
-    # docs/superpowers/specs/2026-09-07-agent-shell-acp-design.md.
-    agent-shell
-    acp # the protocol client agent-shell drives
-    shell-maker # agent-shell's buffer/prompt substrate
-    # ghostel is THE buffer terminal, C-c t. NOT agent-shell's -- a terminal
-    # in its own right.
+    # --- Terminal ---
+    # ghostel is THE buffer terminal, C-c t.
     #
     # vterm sat beside it as a fallback from 2026-08-25, on the reasoning that
     # ghostel puts a native Zig module in the critical path and a broken one

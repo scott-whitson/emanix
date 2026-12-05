@@ -317,8 +317,7 @@ nothing. `checks/check-index.nix` asserts this table names every check.
 | `prose` | The prose renderer works, including the drawn org table (markdown rendering belongs to `markdown-modern`, which `checks/prose.nix` does not claim) |
 | `web` | The web layer detects templates, picks the right mode, and picks the right formatter |
 | `welcome` | The welcome buffer finds its dismissal marker and its configuration repository |
-| `agent-shell-api` | The upstream interface of the agent shell |
-| `agent-shell-glue`, `agent-shell-sync` | The agent wiring and the buffer sync |
+| `arc-chat-glue` | The ARC chat glue saves only project buffers and shows session and cost |
 | `agent-acp-wrapper` | The adapter runs with a small PATH |
 | `modeline-segments` | The extension point for the consumer works |
 | `ewm-screenshot` | PrintScreen's capture orchestration (slurp, grim, the save/copy choice) |

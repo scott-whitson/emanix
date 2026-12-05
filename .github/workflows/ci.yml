@@ -3,13 +3,12 @@ name: CI
 # emanix's validation used to be entirely voluntary: the README says to run
 # `nix flake check`, and nothing ran it for you. This file is the floor.
 #
-# Two jobs, split by COST. `nix flake check` runs all 24 checks; eleven of them
-# build something, and eight of those build Emacs (agent-shell-api,
-# agent-shell-sync, ewm-screenshot, modeline-segments, prose, theme-switch, web,
-# welcome). The other three that build are disk-layout, palette-colour and
-# palette-contrast. The remaining thirteen decide at EVALUATION --
-# agent-acp-wrapper, agent-shell-glue and welcome-keys were moved to that shape,
-# so they gate a pull request now.
+# Two jobs, split by COST. `nix flake check` runs all 22 checks; ten of them
+# build something, and seven of those build Emacs (arc-chat-glue,
+# ewm-screenshot, modeline-segments, prose, theme-switch, web, welcome). The
+# other three that build are disk-layout, palette-colour and palette-contrast.
+# The remaining twelve decide at EVALUATION -- agent-acp-wrapper and
+# welcome-keys were moved to that shape, so they gate a pull request now.
 # The `role-*` checks and template-host are cheap only because they compute a
 # derivation path instead of building one. So the PR job EVALUATES every check
 # with `--no-build`, plus the one check it names and builds (retired-names, an

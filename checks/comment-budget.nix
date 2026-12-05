@@ -14,9 +14,9 @@
 # modules/firmware.nix's asymmetry argument — and a check that cries wolf gets
 # disabled. 30 is above every block left after the 2026-10 tightening, and below
 # every block that motivated it: checks/welcome-keys.nix was 58, and lib/disk.nix,
-# checks/template-host.nix, emacs/config.el (43) and emacs/lisp/emanix-agent-shell.el
-# (39) were 36 or more. The last two joined the measured set on 2026-11-02, which
-# is when the rule stopped being nix-only.
+# checks/template-host.nix, emacs/config.el (43) and the since-deleted
+# emacs/lisp/emanix-agent-shell.el (39) were 36 or more. The last two joined the
+# measured set on 2026-11-02, which is when the rule stopped being nix-only.
 #
 # Over budget means relocate, never delete. A measurement, a rejected alternative
 # or an exit condition moves to docs/decisions/<slug>.md and the comment keeps the

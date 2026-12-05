@@ -317,8 +317,8 @@
           # the systemd-run Emacs daemon. See checks/agent-acp-wrapper.nix.
           agent-acp-wrapper = import ./checks/agent-acp-wrapper.nix { inherit pkgs; };
 
-          # The buffer-sync patch's unit tests. See checks/agent-shell-sync.nix.
-          agent-shell-sync = import ./checks/agent-shell-sync.nix { pkgs = emacsPkgs; };
+          # The ARC chat glue's unit tests. See checks/arc-chat-glue.nix.
+          arc-chat-glue = import ./checks/arc-chat-glue.nix { pkgs = emacsPkgs; };
 
           # The tab-bar status bar's consumer extension point. Nothing in the
           # distribution registers a segment, so this is the only thing that
@@ -332,23 +332,11 @@
           # The theme switch's unit tests. See checks/theme-switch.nix.
           theme-switch = import ./checks/theme-switch.nix { pkgs = emacsPkgs; };
 
-          # The agent-shell glue's autoloads and payload parsing. See
-          # checks/agent-shell-glue.nix.
-          agent-shell-glue = import ./checks/agent-shell-glue.nix { inherit pkgs; };
-
-          # The upstream agent-shell API this integration depends on, asserted
-          # against the emacs-overlay build the hosts actually run. See
-          # checks/agent-shell-api.nix. Without overlay-extended pkgs the
-          # assertions resolved nixpkgs' own agent-shell (20260807.941) while
-          # every host ran the overlay's (20260901.930), i.e. the guard against
-          # this branch's stated top risk pointed at a version nobody runs.
-          agent-shell-api = import ./checks/agent-shell-api.nix { pkgs = emacsPkgs; };
-
           # The prose renderer's unit tests, including the drawn ORG table and
           # document magnification (markdown rendering is markdown-modern's, and
-          # this check does not claim it). See checks/prose.nix. Like
-          # agent-shell-api, it reads emacs package internals, so it needs the
-          # overlay-extended pkgs rather than bare nixpkgs.
+          # this check does not claim it). See checks/prose.nix. It reads emacs
+          # package internals, so it needs the overlay-extended pkgs rather than
+          # bare nixpkgs.
           prose = import ./checks/prose.nix { pkgs = emacsPkgs; };
 
           palette-contrast = pkgs.runCommand "emanix-palette-contrast" { } ''

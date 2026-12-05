@@ -50,7 +50,6 @@ relocated.
 | [`welcome-keys-check.md`](welcome-keys-check.md) | What the welcome-key check verifies, and the reach of its extraction pattern |
 | [`gpu-emacs.md`](gpu-emacs.md) | The GPU Emacs: EWM's pwayl/Skia fork, emacs-overlay as its vehicle, and three exit conditions |
 | [`org-roam-db-freshness.md`](org-roam-db-freshness.md) | org-roam has no watcher: why a miss syncs, and why an idle sweep exists |
-| [`agent-shell-buffer-sync.md`](agent-shell-buffer-sync.md) | The agent reads and writes Emacs buffers: the capability gap, the patch, and its fail-soft contract |
 | [`symbol-coverage.md`](symbol-coverage.md) | Font symbols: the PUA half does not fall back, and the rule belongs on a frame hook |
 | [`keys-never-in-the-store.md`](keys-never-in-the-store.md) | No installer image carries a key: an image is the world-readable store |
 | [`au-theme-mapping.md`](au-theme-mapping.md) | Mapping au-themes onto emanix's 26 slots: why a rename collides, and which role aliases are traps |

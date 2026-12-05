@@ -1,9 +1,8 @@
 # The Emacs daemon runs under systemd with a minimal PATH. An adapter that
 # resolves `node' through PATH -- or relies on the payload's own
 # `#!/usr/bin/env node' shebang -- works in a terminal and dies in the daemon.
-# That is the same trap that hides ~/.local/bin/claude from the daemon
-# (see the adapter lookup in emacs/lisp/emanix-agent-shell.el),
-# and it is invisible until the day you need the agent.
+# That is the same trap that hides ~/.local/bin/claude from the daemon, and
+# it is invisible until the day you need the agent.
 #
 # SPLIT BY WHAT THE ASSERTION NEEDS:
 #
@@ -12,27 +11,22 @@
 #     pull request -- reports a broken wrapper without building it. Same idiom
 #     as checks/retired-names.nix.
 #   * The behavioural assertions can only fail when the check is BUILT: they
-#     run each wrapper with no payload and require a non-zero exit whose
+#     run the wrapper with no payload and require a non-zero exit whose
 #     message names the repair command. Execution cannot happen at evaluation,
 #     so they stay in the runCommand below.
 #
 # The greps read the wrapper SOURCE TEXT at evaluation, not a built file:
 # pkgs.writeShellScriptBin returns a derivation that carries its script as
-# `.text', so `wrappers.piAdapter.text' is the same text the built
-# /bin/pi-acp holds. Reading the built path instead would be
+# `.text', so `wrappers.adapter.text' is the same text the built
+# /bin/claude-agent-acp holds. Reading the built path instead would be
 # import-from-derivation, which docs/decisions/ewm-patches.md records this
 # repository removing -- it makes `--no-build' unable to evaluate the flake.
-#
-# Both wrappers are checked: they come from one generator, and a generator is
-# exactly the thing that can be correct for its first caller and wrong for its
-# second.
 { pkgs, ... }:
 let
   inherit (pkgs) lib;
 
   wrappers = import ../agent-acp/wrappers.nix { inherit pkgs; };
   claudeScript = wrappers.adapter.text;
-  piScript = wrappers.piAdapter.text;
 
   # `builtins.match' anchors its pattern at BOTH ends, so a search is written
   # `.*pattern.*' and an alternation must be parenthesised to stay a search.
@@ -44,7 +38,7 @@ let
   # this is what makes it true here.
   lineMatches = re: s: lib.any (l: builtins.match re l != null) (lib.splitString "\n" s);
 
-  # check_adapter's two greps, run against both adapters.
+  # check_adapter's two greps.
   nodeProblems = name: script: [
     # 1. node must be a store path, not a PATH lookup.
     {
@@ -57,31 +51,13 @@ let
     }
   ];
 
-  # 3. The pi adapter spawns `pi', which this DISTRIBUTION does not install --
-  #    pi-coding-agent is a personal-layer choice. So the wrapper must resolve
-  #    it at runtime and refuse with an explanation, never pin a store path and
-  #    never let node fail with something about a missing subprocess.
-  piProblems = [
-    {
-      ok = !(lineMatches ''.*/nix/store/.*/bin/pi .*'' piScript);
-      message = "pi-acp pins pi by store path; pi belongs to the personal layer";
-    }
-    {
-      ok = lineMatches ''.*command -v pi .*'' piScript;
-      message = "pi-acp does not check that pi is on PATH before running";
-    }
-  ];
-
-  problems =
-    nodeProblems "claude-agent-acp" claudeScript
-    ++ nodeProblems "pi-acp" piScript
-    ++ piProblems;
+  problems = nodeProblems "claude-agent-acp" claudeScript;
 
   failures = builtins.filter (p: !p.ok) problems;
 
   message = ''
     emanix-agent-acp-wrapper: ${toString (builtins.length failures)}
-    assertion(s) over the generated ACP adapters fail, so evaluation stops
+    assertion(s) over the generated ACP adapter fail, so evaluation stops
     here rather than building:
 
     ${lib.concatStringsSep "\n" (map (p: "  - ${p.message}") failures)}
@@ -119,7 +95,6 @@ else
     }
 
     check_adapter ${wrappers.adapter}/bin/claude-agent-acp claude-agent-acp claude-acp-update
-    check_adapter ${wrappers.piAdapter}/bin/pi-acp pi-acp pi-acp-update
 
     touch $out
   ''
