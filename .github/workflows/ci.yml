@@ -4,7 +4,7 @@ name: CI
 # `nix flake check`, and nothing ran it for you. This file is the floor.
 #
 # Two jobs, split by COST. `nix flake check` runs all 22 checks; ten of them
-# build something, and seven of those build Emacs (arc-chat-glue,
+# build something, and seven of those build Emacs (ordo-chat-glue,
 # ewm-screenshot, modeline-segments, prose, theme-switch, web, welcome). The
 # other three that build are disk-layout, palette-colour and palette-contrast.
 # The remaining twelve decide at EVALUATION -- agent-acp-wrapper and

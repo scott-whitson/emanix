@@ -400,7 +400,7 @@ path-specific groups from the personal layer.")
 (meow-setup)
 
 ;; Terminal and agent buffers start in INSERT (2026-09-11). Neither
-;; `ghostel-mode' nor `arc-chat-mode' names itself here, so meow walks
+;; `ghostel-mode' nor `ordo-chat-mode' names itself here, so meow walks
 ;; `derived-mode-parent' until it lands on `fundamental-mode' — which the
 ;; default `meow-mode-state-list' maps to NORMAL. Both therefore opened with
 ;; their input keys captured: `j' in a ghostel buffer ran `meow-next' instead
@@ -415,9 +415,9 @@ path-specific groups from the personal layer.")
 ;; less's quit). Accepted rather than worked around, because ghostel already
 ;; ships the escape hatch: `C-c C-q' (`ghostel-send-next-key') takes the next
 ;; event with `read-event', below the keymaps entirely, so `C-c C-q ESC'
-;; delivers a literal ESC whatever meow has bound. ARC's chat buffer has no
+;; delivers a literal ESC whatever meow has bound. ordo's chat buffer has no
 ;; such conflict — ESC leaving insert state is what a transcript should do.
-(dolist (mode '(ghostel-mode arc-chat-mode))
+(dolist (mode '(ghostel-mode ordo-chat-mode))
   (add-to-list 'meow-mode-state-list (cons mode 'insert)))
 
 (meow-global-mode 1)
@@ -535,7 +535,7 @@ path-specific groups from the personal layer.")
   ;; (list org-attach-id-dir) is still wanted. Must precede the autosync call:
   ;; that kicks off a sync immediately.
   (add-to-list 'org-roam-file-exclude-regexp "\\.stversions/")
-  ;; arc-crew queues (and their archives) live in an agents/ dir under
+  ;; ordo-crew queues (and their archives) live in an agents/ dir under
   ;; the org tree so they sync and show in the agenda, but they are not notes:
   ;; 0 nodes and 0 links on 2026-11-19. One archive reached 10 MB / 8k headings
   ;; and its re-parse in the startup sync outlasted systemd's 90s start timeout,
@@ -721,7 +721,7 @@ base name, hence the `file-name-nondirectory' before the prefix test."
 ;; openrouter cost, the quarterly tracker) moved to the consumer on 2026-09-20;
 ;; they ship in the consumer's personal-lisp layer and load from
 ;; personal.el, which config.el loads LAST at the bottom of this file.
-(dolist (feature '(emanix-theme emanix-modeline emanix-launcher emanix-arc-chat emanix-prose emanix-web))
+(dolist (feature '(emanix-theme emanix-modeline emanix-launcher emanix-ordo-chat emanix-prose emanix-web))
   (require feature nil :no-error))
 ;; Prose rendering — markdown and org files read as documents, not source.
 ;; C-c z toggles back to raw monospace for heavy editing. Chosen 2026-08-17;
@@ -836,20 +836,20 @@ Each cdr is verified to render at the default face's cell width.")
 ;; itself replaced.
 (add-hook 'ghostel-mode-hook #'emanix/terminal-fix-glyph-widths)
 
-;; Agents — Claude Code and pi as Emacs buffers, through ARC's chat (glue in
-;; lisp/emanix-arc-chat.el). C-c C-' opens the sessions pane: its first two
+;; Agents — Claude Code and pi as Emacs buffers, through ordo's chat (glue in
+;; lisp/emanix-ordo-chat.el). C-c C-' opens the sessions pane: its first two
 ;; rows start a session in the current project or in ~, and the rows below
 ;; resume one, so one key covers every start. C-c p is unbound. The checkout
 ;; has no generated autoloads, so these name their files.
-(autoload 'arc-session-new "arc-sessions"
-  "Start an ARC session; with a prefix argument, pick agent, model and place." t)
-(autoload 'arc-sessions "arc-sessions"
-  "Show the ARC sessions pane, whose first rows start a session." t)
-(autoload 'arc-chat-send-region "arc-chat"
-  "Quote the region into an ARC session's prompt." t)
-(global-set-key (kbd "C-c C-'") #'arc-sessions)
-;; C-c r sends the active region to the ARC chat buffer.
-(global-set-key (kbd "C-c r") #'arc-chat-send-region)
+(autoload 'ordo-session-new "ordo-sessions"
+  "Start an ordo session; with a prefix argument, pick agent, model and place." t)
+(autoload 'ordo-sessions "ordo-sessions"
+  "Show the ordo sessions pane, whose first rows start a session." t)
+(autoload 'ordo-chat-send-region "ordo-chat"
+  "Quote the region into an ordo session's prompt." t)
+(global-set-key (kbd "C-c C-'") #'ordo-sessions)
+;; C-c r sends the active region to the ordo chat buffer.
+(global-set-key (kbd "C-c r") #'ordo-chat-send-region)
 
 ;; Frame title must ALWAYS contain "emacs": GlazeWM's ignore rule on the
 ;; work laptop matches WSLg windows by title to leave the Emacs frame

@@ -1,4 +1,4 @@
-# The ACP adapter ARC drives to reach Claude Code.
+# The ACP adapter ordo drives to reach Claude Code.
 #
 # No `emanix.*' option: these are two small scripts, and the adapter refuses
 # to run without its payload and names the fix, so a host with no Claude

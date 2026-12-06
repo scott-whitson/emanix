@@ -317,8 +317,8 @@
           # the systemd-run Emacs daemon. See checks/agent-acp-wrapper.nix.
           agent-acp-wrapper = import ./checks/agent-acp-wrapper.nix { inherit pkgs; };
 
-          # The ARC chat glue's unit tests. See checks/arc-chat-glue.nix.
-          arc-chat-glue = import ./checks/arc-chat-glue.nix { pkgs = emacsPkgs; };
+          # The ordo chat glue's unit tests. See checks/ordo-chat-glue.nix.
+          ordo-chat-glue = import ./checks/ordo-chat-glue.nix { pkgs = emacsPkgs; };
 
           # The tab-bar status bar's consumer extension point. Nothing in the
           # distribution registers a segment, so this is the only thing that
