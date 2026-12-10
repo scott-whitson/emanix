@@ -43,10 +43,24 @@ let
   # upstream's withSkia is not used.
   pwaylEmacs = import ../emacs/pwayl.nix { inherit pkgs ewm; };
 
+  # The Emacs this host runs, and the one EWM's elisp is compiled against — one
+  # value, because byte-code compiled against a different build is byte-code for
+  # an interpreter that never loads it.
+  #
+  # pwayl by default: it is a window system compiled into Emacs, so an EWM
+  # compositor presents frames through it. Neomacs when the host opts in with
+  # emanix.emacs.neomacs.enable, which reaches the same compositor as a Wayland
+  # client instead. Both are clients of the compositor; only the mechanism
+  # differs, so nothing about importing this module requires pwayl specifically.
+  ewmEmacs =
+    if config.home-manager.users.${config.emanix.username}.emanix.emacs.neomacs.enable
+    then import ../emacs/neomacs.nix { inherit pkgs neomacs; }
+    else pwaylEmacs;
+
   ewmPkgUnpatched = import "${ewm}/nix/default.nix" {
     pkgs = pkgsEwm;
     withScreencastSupport = config.programs.ewm.screencast.enable;
-    emacsPackage = pwaylEmacs;
+    emacsPackage = ewmEmacs;
   };
 
   ewmCore = lib.findFirst (p: (p.pname or "") == "ewm-core")
@@ -166,10 +180,7 @@ in
     # rather than through a pwayl backend, so nothing about importing this
     # module requires pwayl specifically — only that the base named here is the
     # same build the daemon runs, which is why the choice lives in one place.
-    emanix.emacs.base =
-      if config.home-manager.users.${config.emanix.username}.emanix.emacs.neomacs.enable
-      then import ../emacs/neomacs.nix { inherit pkgs neomacs; }
-      else pwaylEmacs;
+    emanix.emacs.base = ewmEmacs;
   };
   # Autologin is OPT-IN, and defaults OFF.
   #
