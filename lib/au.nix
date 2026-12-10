@@ -16,8 +16,7 @@
 # docs/decisions/au-theme-mapping.md.
 
 let
-  # Pinned so a rebuild cannot silently take a new au release. Bump the rev
-  # and re-run lib/extract-au-palettes.py by hand to refresh the hash.
+  # Pinned so a rebuild cannot silently take a new au release.
   auSrc = pkgs.fetchFromGitHub {
     owner = "szymonwilczek";
     repo = "au-themes";
@@ -25,11 +24,25 @@ let
     hash = "sha256-Dtxl5xaqRTO0UDDxy0wf1f1p4v0ugW7B51xpLp6u+7E=";
   };
 
+  # Regenerates lib/au-palettes.json from au-themes. Evaluation reads the
+  # committed copy instead of this, because reading a derivation's output
+  # forces a build during evaluation (import-from-derivation) and
+  # `nix flake check --no-build` cannot build — so the gate could never pass.
+  # The `palette-freshness` check diffs this against the committed file, so
+  # the two cannot drift.
+  #
+  # To refresh after bumping the rev above, from the repository root:
+  #
+  #   cp "$(nix-build --no-out-link -E '
+  #     (import ./lib/au.nix { pkgs = import <nixpkgs> {}; }).regenerate')" \
+  #     lib/au-palettes.json
+  #
+  # flake.nix's palette-freshness check fails until the file matches.
   auJson = pkgs.runCommand "emanix-au-palettes.json" { } ''
     ${pkgs.python3}/bin/python3 ${./extract-au-palettes.py} ${auSrc} $out
   '';
 
-  au = builtins.fromJSON (builtins.readFile auJson);
+  au = builtins.fromJSON (builtins.readFile ./au-palettes.json);
 
   # ── colour maths ────────────────────────────────────────────────────
   # HSL lightness, used only to ORDER roles relative to the canvas.
@@ -292,9 +305,13 @@ let
 in
 {
   # The whole public surface: name -> { variant, emacsTheme, colors }, shaped
-  # exactly like the hand-written palettes in lib/themes.nix. Nothing else is
-  # exported — au's own ramp/mappings vocabulary was dropped rather than
-  # carried, because nothing consumed it and a second colour vocabulary
-  # beside the 26 compatible slots is an invitation to use the wrong one.
+  # exactly like the hand-written palettes in lib/themes.nix. au's own
+  # ramp/mappings vocabulary was dropped rather than carried, because nothing
+  # consumed it and a second colour vocabulary beside the 26 compatible slots
+  # is an invitation to use the wrong one.
   mapped = lib.mapAttrs (name: t: checkSlots name (mkPalette name t)) au;
+
+  # Not part of the palette surface: the derivation that regenerates
+  # lib/au-palettes.json, read only by flake.nix's palette-freshness check.
+  regenerate = auJson;
 }

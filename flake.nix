@@ -373,6 +373,22 @@
             ${pkgs.python3}/bin/python3 ${./tests/theme-colour.py} < ${palettesJson} > $out
           '';
 
+          # lib/au-palettes.json is read at evaluation rather than generated
+          # there, because generating it at evaluation is import-from-
+          # derivation and `nix flake check --no-build` cannot build. Nothing
+          # else would notice it going stale against the pinned au-themes
+          # revision, so this regenerates it and fails on any difference.
+          # See lib/au.nix for why the file is committed and how to refresh it.
+          palette-freshness = pkgs.runCommand "emanix-palette-freshness" { } ''
+            if ! diff -u ${(import ./lib/au.nix { inherit pkgs; }).regenerate} ${./lib/au-palettes.json}; then
+              echo "lib/au-palettes.json is stale against the pinned au-themes." >&2
+              echo "Refresh it from the repository root:" >&2
+              echo "  cp \"$(nix-build --no-out-link -E '(import ./lib/au.nix { pkgs = import <nixpkgs> {}; }).regenerate')\" lib/au-palettes.json" >&2
+              exit 1
+            fi
+            touch $out
+          '';
+
           # The template a stranger's machine is built from, evaluated on every
           # flake check. See checks/template-host.nix.
           template-host = import ./checks/template-host.nix {
