@@ -52,8 +52,10 @@ let
   # emanix.emacs.neomacs.enable, which reaches the same compositor as a Wayland
   # client instead. Both are clients of the compositor; only the mechanism
   # differs, so nothing about importing this module requires pwayl specifically.
+  neomacsBase = config.home-manager.users.${config.emanix.username}.emanix.emacs.neomacs.enable;
+
   ewmEmacs =
-    if config.home-manager.users.${config.emanix.username}.emanix.emacs.neomacs.enable
+    if neomacsBase
     then import ../emacs/neomacs.nix { inherit pkgs neomacs; }
     else pwaylEmacs;
 
@@ -115,6 +117,8 @@ let
   # available (EDITOR/VISUAL point at it via zsh.nix).
   theEmacs = emacsPkgs.mkEmacs {
     base = ewmEmacs;
+    # Neomacs ships no emacs-module.h; see emacs/packages.nix.
+    nativeModules = !neomacsBase;
     # A function of the package set, not a list: the consumer's extras take the
     # same shape. Read from the HM submodule because the option is declared
     # there (home/emacs.nix) — see the hmCfg note below for why the

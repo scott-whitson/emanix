@@ -26,6 +26,8 @@ let
   standaloneEmacs = emacsPkgs.mkEmacs {
     inherit base;
     extraPackages = config.emanix.emacs.extraPackages;
+    # Neomacs ships no emacs-module.h; see emacs/packages.nix.
+    nativeModules = !config.emanix.emacs.neomacs.enable;
   };
 in
 {

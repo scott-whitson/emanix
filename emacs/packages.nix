@@ -136,8 +136,21 @@ in
   #                  appends EWM's own package, which this file cannot know
   #                  about, so the seam takes a value rather than naming a
   #                  variant.
-  mkEmacs = { base, extraPackages ? (_: [ ]) }:
+  #   nativeModules  whether `base` can build a package that compiles a native
+  #                  module. Neomacs implements the module ABI — it is how
+  #                  ewm-core loads into it — but it installs no
+  #                  `emacs-module.h`, so ghostel's Zig build stops at
+  #                  ensureEmacsModuleHeaderExists before it compiles anything.
+  #                  Defaults true because every GNU base ships the header.
+  #
+  # Named rather than detected: the header is the only reason ghostel is
+  # dropped, and a silent filter would hide a second one appearing.
+  mkEmacs = { base, extraPackages ? (_: [ ]), nativeModules ? true }:
     (pkgs.emacsPackagesFor base).emacsWithPackages
-      (epkgs: list epkgs ++ extraPackages epkgs);
+      (epkgs:
+        builtins.filter
+          (p: nativeModules || !(builtins.elem (p.pname or "") [ "ghostel" ]))
+          (list epkgs)
+        ++ extraPackages epkgs);
 
 }
