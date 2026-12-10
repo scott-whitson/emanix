@@ -85,6 +85,21 @@ let
     # source is rooted at compositor/ (nix/default.nix filters it out of the
     # tree), so one component MORE than the default -p1 has to come off.
     patchFlags = [ "-p2" ];
+
+    # upstream symlinks share/emacs/site-lisp/ewm-core.so to lib/libewm_core.so
+    # with a RELATIVE target, and nixpkgs' fixupPhase rewrites it to stay
+    # relative. emacsWithPackages then copies that link text into
+    # emacs-packages-deps, where ../../../lib resolves inside the packages tree
+    # and does not exist -- so `ewm-core' sits on load-path, `require' finds a
+    # file it cannot open, and the session dies with
+    # (file-missing "Cannot open load file" ... "ewm-core").
+    #
+    # A real file cannot be rewritten, so the module survives the copy. This
+    # runs after fixupPhase, which is what makes the replacement stick.
+    postFixup = (old.postFixup or "") + ''
+      rm -f $out/share/emacs/site-lisp/ewm-core.so
+      cp $out/lib/libewm_core.so $out/share/emacs/site-lisp/ewm-core.so
+    '';
   });
 
   # The elisp package has to reference the PATCHED ewm-core, because that is
