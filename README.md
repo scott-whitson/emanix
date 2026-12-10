@@ -3,8 +3,8 @@
 **Emanix** (em·a·nix — **Em**acs + **Nix**OS) is an opinionated NixOS
 distribution where *Emacs is the desktop*.
 
-**The manual is [emanix.net](https://emanix.net)** — philosophy, architecture,
-keybindings, theming, installation, and every `emanix.*` option. This README is
+**The manual is [emanix.net](https://emanix.net)** — architecture, keybindings,
+theming, installation, and every `emanix.*` option. This README is
 the contract for consuming the flake. Dated design records live in
 [`docs/`](docs/) and are history, not instructions.
 
@@ -152,7 +152,7 @@ username, and spelling it twice is how the two drift apart.
 ### The consumer seams
 
 The options a consumer is expected to set. The full list is on
-[emanix.net/docs/options.html](https://emanix.net/docs/options.html).
+[emanix.net/docs/configuration.html](https://emanix.net/docs/configuration.html).
 
 | Option | Tier | Purpose |
 | --- | --- | --- |
