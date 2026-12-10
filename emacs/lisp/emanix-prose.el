@@ -2,8 +2,8 @@
 
 ;; Opening a documentation file should look like reading a document, not like
 ;; editing source.  This mode gives org-mode buffers a proportional body font,
-;; scaled headings, a centered reading column, org-modern boxes and org-appear
-;; reveal.
+;; scaled headings, a centered reading column, org-modern boxes, org-appear
+;; reveal and curly quotes as you type.
 ;;
 ;; Markdown rendering is handled by markdown-modern (a separate major mode),
 ;; not by this file.
@@ -24,16 +24,17 @@
 (declare-function visual-fill-column-mode "visual-fill-column" (&optional arg))
 (declare-function org-modern-mode "org-modern" (&optional arg))
 (declare-function org-appear-mode "org-appear" (&optional arg))
+(defvar electric-quote-inhibit-functions)
 
 (defgroup emanix-prose nil
   "Render org buffers as prose."
   :group 'text)
 
-(defcustom emanix-prose-body-font "IBM Plex Sans"
+(defcustom emanix-prose-body-font "IBM Plex Serif"
   "Proportional family used for body text."
   :type 'string :group 'emanix-prose)
 
-(defcustom emanix-prose-heading-font "IBM Plex Serif"
+(defcustom emanix-prose-heading-font "IBM Plex Sans"
   "Family used for headings."
   :type 'string :group 'emanix-prose)
 
@@ -137,9 +138,105 @@ off — re-recording there would forget they had ever been on.")
   (kill-local-variable 'visual-fill-column-center-text)
   (visual-line-mode -1))
 
+;; --- Curly quotes ----------------------------------------------------------
+;;
+;; Prose typed in this buffer gets curly quotes; code does not.  The mechanism
+;; is Emacs's own `electric-quote-mode', enabled buffer-locally, plus one
+;; inhibit function that keeps straight the quotes typed in code.
+;;
+;; The element list, the inhibit function and the shape of the set-up come from
+;; org-prose (https://github.com/thndrbrrr/org-prose, GPL-3.0-or-later,
+;; Copyright (C) 2026 thndrbrrr), rewritten for this file: the values a caller
+;; had already set buffer-locally are restored rather than killed, and the
+;; teardown leaves a global `electric-quote-mode' alone.
+;;
+;; ponytail: nothing here can be switched off for one prose buffer.  The
+;; escape hatches are `electric-quote-local-mode' itself and turning the mode
+;; off.  Add an option if a document ever needs one a file-local block cannot
+;; express.
+
+(defconst emanix-prose--straight-quote-types
+  '(src-block example-block export-block fixed-width keyword babel-call
+    property-drawer node-property latex-environment
+    inline-src-block inline-babel-call code verbatim latex-fragment)
+  "Org elements and objects in which typed quotes stay straight.")
+
+(defconst emanix-prose--quote-options
+  '(electric-quote-context-sensitive electric-quote-replace-double)
+  "Options `emanix-prose-mode' sets in a buffer it curls quotes in.")
+
+(defvar-local emanix-prose--quotes-set-up nil
+  "Non-nil once `emanix-prose-mode' has set up curly quotes in this buffer.")
+
+(defvar-local emanix-prose--quote-options-prior nil
+  "Alist of (OPTION . VALUE) for quote options that were already buffer-local.
+Recorded only on the first enable: the body of a minor mode re-runs on every
+\(emanix-prose-mode 1) call, and by the second call the options hold our own
+values — re-recording there would forget the caller's.")
+
+(defvar-local emanix-prose--electric-quote-enabled nil
+  "Non-nil if `emanix-prose-mode' turned on `electric-quote-local-mode'.")
+
+(defun emanix-prose--inhibit-electric-quote ()
+  "Return non-nil if the quote just typed is in code, not prose.
+For `electric-quote-inhibit-functions'; see
+`emanix-prose--straight-quote-types'."
+  (save-excursion
+    (backward-char)
+    (let ((context (ignore-errors (org-element-context))))
+      (and context
+           (org-element-lineage context emanix-prose--straight-quote-types t)
+           t))))
+
+(defun emanix-prose--set-up-quotes ()
+  "Curl quotes typed in this buffer, and only in this buffer.
+A `\=' at the start of a word opens a quote, and a double quote is curled
+too.  Quotes typed in code, keywords and drawers stay straight.  The
+closing marker of an inline code or verbatim object does not exist yet
+while it is typed, so a quote typed inside one curls until it is closed."
+  (unless emanix-prose--quotes-set-up
+    (setq emanix-prose--quote-options-prior
+          (delq nil (mapcar (lambda (option)
+                              (when (local-variable-p option)
+                                (cons option (symbol-value option))))
+                            emanix-prose--quote-options)))
+    (setq emanix-prose--quotes-set-up t))
+  (setq-local electric-quote-context-sensitive t
+              electric-quote-replace-double t)
+  (add-hook 'electric-quote-inhibit-functions
+            #'emanix-prose--inhibit-electric-quote nil t)
+  ;; The global mode, when it is on, already curls every buffer: it is not
+  ;; ours to turn off again.
+  (unless electric-quote-mode
+    (electric-quote-local-mode 1)
+    (setq emanix-prose--electric-quote-enabled t)))
+
+(defun emanix-prose--tear-down-quotes ()
+  "Undo `emanix-prose--set-up-quotes'."
+  (when emanix-prose--quotes-set-up
+    (dolist (option emanix-prose--quote-options)
+      (if-let* ((prior (assq option emanix-prose--quote-options-prior)))
+          (set (make-local-variable option) (cdr prior))
+        (kill-local-variable option)))
+    (remove-hook 'electric-quote-inhibit-functions
+                 #'emanix-prose--inhibit-electric-quote t)
+    (when emanix-prose--electric-quote-enabled
+      ;; If the global mode came on while this buffer was set up, it is the
+      ;; caller's mode now: turning the local one off would write a
+      ;; buffer-local nil and opt this buffer out of it.
+      (if (default-value 'electric-quote-mode)
+          (kill-local-variable 'electric-quote-mode)
+        (electric-quote-local-mode -1))
+      (setq emanix-prose--electric-quote-enabled nil))
+    (setq emanix-prose--quotes-set-up nil
+          emanix-prose--quote-options-prior nil)))
+
 ;;;###autoload
 (define-minor-mode emanix-prose-mode
-  "Render the current org buffer as prose."
+  "Render the current org buffer as prose.
+Curly quotes are typed in prose text and straight ones in code.  The
+buffer-local electric quote mode is not toggled when the global
+`electric-quote-mode' is already on."
   :lighter " Prose"
   :group 'emanix-prose
   (if emanix-prose-mode
@@ -157,6 +254,7 @@ off — re-recording there would forget they had ever been on.")
           (when (require 'org-modern nil :no-error) (org-modern-mode 1))
           (when (require 'org-appear nil :no-error) (org-appear-mode 1)))
         (emanix-prose--setup-column)
+        (emanix-prose--set-up-quotes)
         (font-lock-flush)
         (font-lock-ensure))
     (emanix-prose--unapply-faces)
@@ -169,6 +267,7 @@ off — re-recording there would forget they had ever been on.")
       (when (fboundp 'org-modern-mode) (org-modern-mode -1))
       (when (fboundp 'org-appear-mode) (org-appear-mode -1)))
     (emanix-prose--teardown-column)
+    (emanix-prose--tear-down-quotes)
     (font-lock-flush)
     (font-lock-ensure)))
 

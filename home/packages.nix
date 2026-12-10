@@ -116,9 +116,10 @@
     # set-fontset-font was inert on this build, and config.el corrects that.
     noto-fonts
     # Prose faces for emanix-prose-mode (markdown/org rendered as documents).
-    # Plex Sans for body, Plex Serif for headings — a designed companion to
+    # Plex Serif for body, Plex Sans for headings — a designed companion to
     # a monospace, so it sits next to JetBrainsMono code blocks without
-    # clashing.
+    # clashing.  Serif body with sans headings is the usual pairing for prose:
+    # the serif is the easier of the two to read at a column width.
     #
     # The Latin sub-families ONLY, never the bare `ibm-plex' meta-package:
     # that one joins every script family and closes over 334 MB (Chinese SC
