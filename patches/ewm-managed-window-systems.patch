@@ -1,0 +1,32 @@
+diff --git a/lisp/ewm-frame.el b/lisp/ewm-frame.el
+index 9258c8f..9627c89 100644
+--- a/lisp/ewm-frame.el
++++ b/lisp/ewm-frame.el
+@@ -108,9 +108,9 @@ An unmatched name passes through so the compositor keeps it for hot-plug."
+ 
+ ;;; Frames
+ 
+-(defconst ewm--managed-window-systems '(pgtk pwayl)
++(defconst ewm--managed-window-systems '(pgtk pwayl neo)
+   "GUI window systems whose frames EWM binds to outputs.
+-EWM can host either a pgtk or a native-Wayland (+ Skia) Emacs build.")
++EWM can host a pgtk, a native-Wayland (+ Skia), or a Neomacs build.")
+ 
+ (defun ewm--gtk-backed-p ()
+   "Non-nil when the host Emacs frames are GTK widgets."
+@@ -118,8 +118,13 @@ EWM can host either a pgtk or a native-Wayland (+ Skia) Emacs build.")
+ 
+ (defun ewm--window-system ()
+   "The GUI backend this Emacs was built with."
+-  (or (seq-find #'featurep ewm--managed-window-systems)
+-      (error "EWM requires a pgtk or native-Wayland Emacs build")))
++  (or (seq-find (lambda (system)
++                  (or (featurep system)
++                      ;; Neomacs names its window system `neo' but provides
++                      ;; `neomacs', so the feature test alone misses it.
++                      (and (eq system 'neo) (featurep 'neomacs))))
++                ewm--managed-window-systems)
++      (error "EWM requires a pgtk, native-Wayland or Neomacs Emacs build")))
+ 
+ (defun ewm--output-managed-p (frame)
+   "Return non-nil if FRAME is bound to a compositor output."

@@ -1,4 +1,4 @@
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, neomacs, ... }:
 
 let
   # This host's Emacs is not the system-owned EWM build (ewm.nix); instead we
@@ -13,8 +13,18 @@ let
   # client of an EWM compositor, and this module exists for the hosts that have
   # none. Same Emacs version either way, so one package list and one set of
   # checks still describe every host — emacs/pwayl.nix owns the other base.
+  #
+  # emanix.emacs.neomacs.enable swaps this one value for a third base. Nothing
+  # else here is Neomacs-shaped: Neomacs installs its own `emacs' and
+  # `emacsclient' symlinks (nix/package.nix), so programs.emacs and
+  # services.emacs below are unchanged.
+  base =
+    if config.emanix.emacs.neomacs.enable
+    then import ../emacs/neomacs.nix { inherit pkgs neomacs; }
+    else pkgs.emacs-unstable-pgtk;
+
   standaloneEmacs = emacsPkgs.mkEmacs {
-    base = pkgs.emacs-unstable-pgtk;
+    inherit base;
     extraPackages = config.emanix.emacs.extraPackages;
   };
 in
@@ -41,28 +51,62 @@ in
     '';
   };
 
-  config = lib.mkIf (!config.emanix.ewm.enable) {
-    # The base a consumer's own Emacs packages are compiled against
-    # (emanix.emacs.base, declared in emacs.nix). Set here rather than left to
-    # the consumer so the variant stays the distribution's choice, and on this
-    # side of the switch it is the pgtk build: pwayl is a client of an EWM
-    # compositor, and these are the hosts that have none. Same Emacs version as
-    # the EWM tier, which is what lets one package list and one set of checks
-    # still describe every host — emacs/pwayl.nix owns the other base.
-    emanix.emacs.base = pkgs.emacs-unstable-pgtk;
-
-    # On EWM machines the Emacs build is system-owned (ewm.nix). Non-EWM
-    # machines install it user-side and run the daemon as a systemd user
-    # service.
-    programs.emacs = {
-      enable = true;
-      package = standaloneEmacs;
-    };
-
-    services.emacs = {
-      enable = true;
-      client.enable = true;
-      startWithUserSession = true;
-    };
+  # emanix.emacs.neomacs.enable — a third Emacs base for the hosts this module
+  # serves, and only those. See docs/decisions/neomacs.md.
+  options.emanix.emacs.neomacs.enable = lib.mkOption {
+    type = lib.types.bool;
+    default = false;
+    description = ''
+      Build this host's Emacs on Neomacs (a Rust core with a wgpu display
+      engine) instead of the pgtk 31.1 build. Not available on an EWM host:
+      EWM presents its frames through pwayl, and Neomacs has no pwayl backend.
+    '';
   };
+
+  config = lib.mkMerge [
+    # Outside the mkIf below on purpose. An EWM host that also opts into Neomacs
+    # would otherwise have the option silently ignored and come up with a
+    # compositor that cannot draw its own editor — a desktop that starts and
+    # shows nothing.
+    {
+      assertions = [{
+        assertion = !(config.emanix.ewm.enable && config.emanix.emacs.neomacs.enable);
+        message = ''
+          emanix.emacs.neomacs.enable is set on a host that also imports
+          modules/ewm.nix. EWM presents its frames through pwayl's window
+          system, and Neomacs has no pwayl backend: the compositor would load
+          and its elisp would run, but nothing would composite the editor's own
+          frame. Drop one of the two.
+        '';
+      }];
+    }
+
+    (lib.mkIf (!config.emanix.ewm.enable) {
+      # The base a consumer's own Emacs packages are compiled against
+      # (emanix.emacs.base, declared in emacs.nix). Set here rather than left to
+      # the consumer so the variant stays the distribution's choice, and on this
+      # side of the switch it is the pgtk build: pwayl is a client of an EWM
+      # compositor, and these are the hosts that have none. Same Emacs version as
+      # the EWM tier, which is what lets one package list and one set of checks
+      # still describe every host — emacs/pwayl.nix owns the other base.
+      #
+      # `base' above carries the Neomacs substitution, so this and the build it
+      # names can never disagree.
+      emanix.emacs.base = base;
+
+      # On EWM machines the Emacs build is system-owned (ewm.nix). Non-EWM
+      # machines install it user-side and run the daemon as a systemd user
+      # service.
+      programs.emacs = {
+        enable = true;
+        package = standaloneEmacs;
+      };
+
+      services.emacs = {
+        enable = true;
+        client.enable = true;
+        startWithUserSession = true;
+      };
+    })
+  ];
 }

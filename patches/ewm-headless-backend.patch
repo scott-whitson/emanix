@@ -1,0 +1,220 @@
+diff --git a/compositor/src/backend/headless_host.rs b/compositor/src/backend/headless_host.rs
+new file mode 100644
+index 0000000..1bb984d
+--- /dev/null
++++ b/compositor/src/backend/headless_host.rs
+@@ -0,0 +1,161 @@
++//! Headless compositor host: `ewm-start` without DRM.
++//!
++//! `run_drm` cannot start without libseat, DRM master and a VT, so bringing the
++//! compositor up requires a TTY and a free VT. This is the same startup path
++//! minus the hardware — no libseat session, no DRM nodes, no libinput, and
++//! `Backend::Headless` in place of `Backend::Drm`.
++//!
++//! Everything a host Emacs depends on is kept, because those are the parts
++//! being exercised: the Wayland socket, the `WAYLAND_DISPLAY` injection into
++//! the process environment, `Event::Environment`, `Event::Ready`, and the run
++//! loop. What is absent is rendering and input — `HeadlessBackend::render` is a
++//! no-op — so this proves the *handoff*, not the picture.
++//!
++//! Selected with `EWM_BACKEND=headless`; see `module::start`.
++
++use std::collections::HashMap;
++use std::time::Duration;
++
++use anyhow::Context as _;
++use smithay::reexports::calloop::{
++    EventLoop,
++    channel::channel,
++    timer::{TimeoutAction, Timer},
++};
++use smithay::reexports::wayland_server::Display;
++use tracing::info;
++
++use crate::backend::drm::import_activation_environment;
++use crate::backend::{Backend, HeadlessBackend};
++use crate::dbus_login1::{Login1, Login1ToEwm};
++use crate::{Ewm, LockState, State};
++
++/// The virtual output the headless host advertises. Without one the Lisp side
++/// never receives `output_detected`, so no frame is created and the session has
++/// nothing to draw on.
++const HEADLESS_OUTPUT: &str = "HEADLESS-1";
++const HEADLESS_WIDTH: i32 = 1920;
++const HEADLESS_HEIGHT: i32 = 1080;
++
++pub fn run_headless(cursor: crate::config::Cursor) -> anyhow::Result<()> {
++    info!("Starting EWM with headless backend (module mode)");
++    let cursor_config = cursor.resolve();
++    cursor_config.apply_env();
++
++    // Create event loop and Wayland display
++    let mut event_loop: EventLoop<State> = EventLoop::try_new()?;
++    let display: Display<State> = Display::new()?;
++    let display_handle = display.handle();
++    display_handle.set_default_max_buffer_size(1024 * 1024);
++
++    // Initialize Wayland socket - display is moved into event loop source
++    let socket_name = Ewm::init_wayland_listener(display, &event_loop.handle())?;
++    let socket_name_str = socket_name.to_string_lossy().to_string();
++    info!("Wayland socket: {:?}", socket_name);
++
++    let ewm = Ewm::new(display_handle.clone(), event_loop.handle(), true, cursor);
++
++    let (to_ewm, from_login1) = channel::<Login1ToEwm>();
++
++    let mut state = State {
++        backend: Backend::Headless(HeadlessBackend::new()),
++        ewm,
++    };
++
++    state.ewm.logind = Login1::new(to_ewm);
++    if state.ewm.logind.as_ref().is_some_and(Login1::locked_hint) {
++        info!("Session locked by the previous instance");
++        state.ewm.lock_state = LockState::Locked(None);
++    }
++
++    // No xwayland-satellite here: it wants an X11 socket and a real output.
++
++    // Build the same environment the DRM backend builds. This IS the seam the
++    // host Emacs's toolkit reads — WAYLAND_DISPLAY must name our socket before
++    // the GUI connection opens, and the window between the two is the whole
++    // reason this backend exists.
++    let mut env_vars = HashMap::<String, String>::from([
++        ("WAYLAND_DISPLAY".into(), socket_name_str),
++        ("XDG_CURRENT_DESKTOP".into(), "ewm".into()),
++        ("XDG_SESSION_TYPE".into(), "wayland".into()),
++    ]);
++    env_vars.extend(cursor_config.env_vars());
++
++    // SAFETY: still single-threaded at this point
++    unsafe {
++        std::env::remove_var("DISPLAY");
++        for (k, v) in &env_vars {
++            std::env::set_var(k, v);
++        }
++    }
++
++    // Propagate to D-Bus/systemd so portals and apps launched via D-Bus inherit them
++    import_activation_environment(&env_vars);
++
++    // Send to Emacs for process-environment (so child processes inherit)
++    state
++        .ewm
++        .queue_event(crate::event::Event::Environment { vars: env_vars });
++
++    // A virtual output, so the Lisp side gets output_detected.
++    if let Backend::Headless(headless) = &mut state.backend {
++        headless.add_output(
++            HEADLESS_OUTPUT,
++            HEADLESS_WIDTH,
++            HEADLESS_HEIGHT,
++            &mut state.ewm,
++        );
++    }
++
++    // Lid policy is DRM/ACPI business; the login1 receiver is registered anyway
++    // so its channel does not fill, and the handler is already Option-guarded.
++    event_loop
++        .handle()
++        .insert_source(from_login1, |event, _, state| {
++            use smithay::reexports::calloop::channel::Event;
++            if let Event::Msg(Login1ToEwm::WakeFromSleep) = event
++                && let Some(drm) = state.backend.as_drm_mut()
++            {
++                drm.on_wake_from_sleep(&mut state.ewm);
++            }
++        })
++        .map_err(|err| err.error)?;
++
++    // Fallback frame callback timer, as in the DRM backend: surfaces that miss
++    // the normal render path still get callbacks.
++    event_loop
++        .handle()
++        .insert_source(
++            Timer::from_duration(Duration::from_secs(1)),
++            |_, _, state| {
++                state.ewm.send_frame_callbacks_on_fallback_timer();
++                TimeoutAction::ToDuration(Duration::from_secs(1))
++            },
++        )
++        .map_err(|err| err.error)?;
++
++    // Get loop signal early so input handlers and module can trigger shutdown
++    let loop_signal = event_loop.get_signal();
++    state.ewm.set_stop_signal(loop_signal.clone());
++    let _ = crate::module::LOOP_SIGNAL.set(loop_signal);
++
++    // Ready means the socket is up, as in the DRM backend.
++    state.ewm.queue_event(crate::event::Event::Ready);
++    info!("Compositor ready (headless)");
++
++    let pid = std::process::id();
++    info!("Tracking Emacs PID {}", pid);
++    state.ewm.set_emacs_pid(pid);
++
++    // Startup queues outside any tick, so run one.
++    state.refresh_and_flush_clients();
++
++    event_loop
++        .run(None, &mut state, |state| {
++            state.refresh_and_flush_clients();
++        })
++        .context("Event loop error")?;
++
++    info!("EWM headless backend shutting down");
++    Ok(())
++}
+diff --git a/compositor/src/backend/mod.rs b/compositor/src/backend/mod.rs
+index c516877..e7abef1 100644
+--- a/compositor/src/backend/mod.rs
++++ b/compositor/src/backend/mod.rs
+@@ -19,6 +19,9 @@
+ 
+ pub mod drm;
+ pub mod headless;
++// The module's startup path without DRM/libseat, so `ewm-start` can be
++// exercised without a spare VT. See `module::start` and `EWM_BACKEND`.
++pub mod headless_host;
+ 
+ use std::collections::HashMap;
+ use std::sync::{Arc, Mutex};
+diff --git a/compositor/src/module.rs b/compositor/src/module.rs
+index 9cd686f..f72939a 100644
+--- a/compositor/src/module.rs
++++ b/compositor/src/module.rs
+@@ -1039,6 +1039,7 @@ fn cursor_config(theme: Option<String>, size: i64) -> Result<config::Cursor> {
+ #[defun]
+ fn start(cursor_theme: Option<String>, cursor_size: i64) -> Result<bool> {
+     use crate::backend::drm::run_drm;
++    use crate::backend::headless_host::run_headless;
+ 
+     init_logging();
+     let cursor = cursor_config(cursor_theme, cursor_size)?;
+@@ -1055,13 +1056,25 @@ fn start(cursor_theme: Option<String>, cursor_size: i64) -> Result<bool> {
+     STOP_REQUESTED.store(false, Ordering::SeqCst);
+     clear_keyboard_capture_holders();
+ 
++    // Backend selection. `EWM_BACKEND=headless` runs the same startup path with
++    // no libseat, DRM or libinput, so the module handoff can be exercised
++    // without a free VT. Read here rather than in the backend so the choice is
++    // visible next to the thread that acts on it.
++    let headless = std::env::var("EWM_BACKEND").is_ok_and(|v| v == "headless");
++
+     // Spawn compositor thread - frames are created via output_detected events
+     // (Emacs receives events and creates frames with ewm--create-frame-for-output)
+     let handle = thread::spawn(move || {
+         tracing::info!("Compositor thread starting");
+ 
+         // Catch panics so they don't crash Emacs
+-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_drm(cursor)));
++        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
++            if headless {
++                run_headless(cursor)
++            } else {
++                run_drm(cursor)
++            }
++        }));
+ 
+         match result {
+             Ok(Ok(())) => {

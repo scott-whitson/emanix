@@ -66,6 +66,16 @@
       # modules, evaluated against the HOST's pkgs.
       inputs.nixpkgs.follows = "nixpkgs";
     };
+
+    # Neomacs — Emacs with its C core in Rust and a wgpu display engine. A third
+    # value for emanix.emacs.base beside pwayl and pgtk; carried by the
+    # distribution because a consumer that must name a variant cannot add one.
+    # See docs/decisions/neomacs.md for the EWM incompatibility and the pins.
+    neomacs = {
+      url = "github:eval-exec/neomacs";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.home-manager.follows = "home-manager";
+    };
   };
 
   outputs =
@@ -75,6 +85,7 @@
     , home-manager
     , emacs-overlay
     , ewm
+    , neomacs
     , disko
     , agenix
       # Not used by the distro's own module list -- consumers reach it as
@@ -99,7 +110,11 @@
       emacsPkgs = pkgs.extend emacs-overlay.overlays.default;
 
       emanixLib = import ./lib;
-      sharedSpecialArgs = { inherit emanixLib; };
+      # `emanixLib` for every module; `neomacs` because the Neomacs base is
+      # built in a HOME MANAGER module (home/emacs-daemon.nix), which receives
+      # this set as extraSpecialArgs and never the NixOS one. `ewm` is
+      # deliberately absent: only the NixOS tier reaches it, via mkHost.
+      sharedSpecialArgs = { inherit emanixLib neomacs; };
 
       # Applied to all NixOS systems; Home Manager inherits it via
       # useGlobalPkgs.

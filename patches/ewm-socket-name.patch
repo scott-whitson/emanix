@@ -1,0 +1,19 @@
+diff --git a/compositor/src/lib.rs b/compositor/src/lib.rs
+index f0f7e85..7d3495f 100644
+--- a/compositor/src/lib.rs
++++ b/compositor/src/lib.rs
+@@ -2467,8 +2467,12 @@ impl Ewm {
+         display: Display<State>,
+         event_loop: &LoopHandle<State>,
+     ) -> anyhow::Result<std::ffi::OsString> {
+-        // Automatically derive socket name from current VT for multi-instance support
+-        let socket_name = format!("wayland-ewm{}", crate::vt_suffix());
++        // Automatically derive socket name from current VT for multi-instance
++        // support. EWM_SOCKET_NAME overrides it, for a backend that is not on a
++        // VT at all (the headless one) and would otherwise collide with a live
++        // session's socket, which is derived from whatever VT it runs on.
++        let socket_name = std::env::var("EWM_SOCKET_NAME")
++            .unwrap_or_else(|_| format!("wayland-ewm{}", crate::vt_suffix()));
+         info!("Creating Wayland socket with name: {}", socket_name);
+         let socket = ListeningSocketSource::with_name(&socket_name)?;
+         let socket_name = socket.socket_name().to_os_string();

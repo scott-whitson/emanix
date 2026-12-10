@@ -28,8 +28,9 @@ let
   # second Emacs into the closure and the elisp would no longer be built by the
   # Emacs that loads it.
   #
-  # ONE PATCH, for an upstream bug. See docs/decisions/ewm-patches.md for the
-  # mechanism, the keysym numbers, the measurement and the exit condition.
+  # THREE PATCHES. One is an upstream bug (the keysym); two carry the headless
+  # backend emanix develops its own EWM integration against. See
+  # docs/decisions/ewm-patches.md for each mechanism and exit condition.
   #
   # Applied to ewm-core's own source inside its derivation, not to a copy of the
   # tree as a step before importing it: `pkgs.applyPatches` returns a
@@ -51,15 +52,19 @@ let
   ewmCore = lib.findFirst (p: (p.pname or "") == "ewm-core")
     (throw ''
       ewm: upstream's nix/default.nix no longer lists ewm-core in
-      packageRequires, and modules/ewm.nix applies the keysym patch to
-      ewm-core's source. Point this at whatever replaced it: until then the
-      patch is NOT applied and the media/dictation keys stay broken.
+      packageRequires, and modules/ewm.nix patches ewm-core's source. Point
+      this at whatever replaced it: until then NO patch is applied, the
+      media/dictation keys stay broken, and the headless backend is absent.
     '')
     ewmPkgUnpatched.packageRequires;
 
   ewmCorePatched = ewmCore.overrideAttrs (old: {
-    patches = (old.patches or [ ]) ++ [ ../patches/ewm-keysym-hex.patch ];
-    # The patch is written the way a maintainer generates one -- `git diff`
+    patches = (old.patches or [ ]) ++ [
+      ../patches/ewm-keysym-hex.patch
+      ../patches/ewm-headless-backend.patch
+      ../patches/ewm-socket-name.patch
+    ];
+    # Every patch is written the way a maintainer generates one -- `git diff`
     # from the repository root, so a/compositor/src/module.rs. ewm-core's
     # source is rooted at compositor/ (nix/default.nix filters it out of the
     # tree), so one component MORE than the default -p1 has to come off.
@@ -71,10 +76,19 @@ let
   # packageRequires to assemble the load path, and ewm-core's own output is
   # where libewm_core.so is symlinked. Overriding only the Rust side would
   # build the patch and then load the old library.
+  #
+  # It also carries the window-system patch, which is elisp rather than
+  # compositor: lisp/ewm-frame.el has to know that a Neomacs frame reports
+  # `neo' and provides `neomacs', or ewm--window-system refuses the build and
+  # ewm--output-managed-p matches no frame.
   ewmPkg = ewmPkgUnpatched.overrideAttrs (old: {
     packageRequires = map
       (p: if (p.pname or "") == "ewm-core" then ewmCorePatched else p)
       (old.packageRequires or [ ]);
+    patches = (old.patches or [ ]) ++ [ ../patches/ewm-managed-window-systems.patch ];
+    # Written the way a maintainer generates one, so a/lisp/ewm-frame.el. The
+    # elisp source is rooted at lisp/, one component more than -p1 takes off.
+    patchFlags = [ "-p2" ];
   });
 
   emacsPkgs = import ../emacs/packages.nix { inherit pkgs; };
