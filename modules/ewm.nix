@@ -114,7 +114,7 @@ let
   # config only (emacs.nix). Exposed on the system PATH below so emacsclient is
   # available (EDITOR/VISUAL point at it via zsh.nix).
   theEmacs = emacsPkgs.mkEmacs {
-    base = pwaylEmacs;
+    base = ewmEmacs;
     # A function of the package set, not a list: the consumer's extras take the
     # same shape. Read from the HM submodule because the option is declared
     # there (home/emacs.nix) — see the hmCfg note below for why the
