@@ -291,9 +291,17 @@ in
           # the time anyone reads them — a desktop that fails to come up leaves
           # nothing behind to say why, and the journal has only the compositor's
           # own lines because those come from the module, not from stdout.
-          _ewm_log="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/ewm-session.log"
+          #
+          # NEOMACS_LOG_FILE is what carries the rest. A daemon on the TTY
+          # frontend selects LogTarget::File, which writes NOTHING unless that
+          # variable names a path — so the interesting half of a Neomacs session
+          # is silent by default, including the render loop's own account of why
+          # it exited. Separate file from the redirect, because the appender
+          # opens its own handle and the two would interleave.
+          _ewm_log_dir="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
           env LIBSEAT_BACKEND=logind XKB_DEFAULT_OPTIONS=ctrl:nocaps \
-            /run/current-system/sw/bin/ewm-launch >"$_ewm_log" 2>&1 &
+            NEOMACS_LOG_FILE="$_ewm_log_dir/ewm-neomacs.log" \
+            /run/current-system/sw/bin/ewm-launch >"$_ewm_log_dir/ewm-session.log" 2>&1 &
           _ewm_launcher=$!
           # Wait for the daemon rather than sleeping a fixed time: a cold first
           # boot is the slowest the machine will ever be, and a fixed sleep
