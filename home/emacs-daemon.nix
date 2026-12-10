@@ -58,28 +58,13 @@ in
     default = false;
     description = ''
       Build this host's Emacs on Neomacs (a Rust core with a wgpu display
-      engine) instead of the pgtk 31.1 build. Not available on an EWM host:
-      EWM presents its frames through pwayl, and Neomacs has no pwayl backend.
+      engine) instead of the pgtk 31.1 build. Available on an EWM host too:
+      Neomacs reaches EWM's compositor over Wayland rather than through a
+      pwayl backend.
     '';
   };
 
   config = lib.mkMerge [
-    # Outside the mkIf below on purpose. An EWM host that also opts into Neomacs
-    # would otherwise have the option silently ignored and come up with a
-    # compositor that cannot draw its own editor — a desktop that starts and
-    # shows nothing.
-    {
-      assertions = [{
-        assertion = !(config.emanix.ewm.enable && config.emanix.emacs.neomacs.enable);
-        message = ''
-          emanix.emacs.neomacs.enable is set on a host that also imports
-          modules/ewm.nix. EWM presents its frames through pwayl's window
-          system, and Neomacs has no pwayl backend: the compositor would load
-          and its elisp would run, but nothing would composite the editor's own
-          frame. Drop one of the two.
-        '';
-      }];
-    }
 
     (lib.mkIf (!config.emanix.ewm.enable) {
       # The base a consumer's own Emacs packages are compiled against

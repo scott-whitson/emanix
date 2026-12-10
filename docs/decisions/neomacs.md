@@ -63,16 +63,42 @@ path the wrapper composes onto. Neomacs also installs `emacs`, `emacs-<version>`
 and `emacsclient` symlinks, so `programs.emacs` and `services.emacs` need no
 Neomacs-shaped branch.
 
-## Why it is not available on an EWM host
+## On an EWM host: Wayland, not pwayl
 
 EWM presents its frames through **pwayl**, a window system compiled into Emacs,
-and Neomacs has no pwayl backend. The compositor loads and its elisp runs under
-Neomacs — that is what the verification above shows — but nothing composites the
-editor's own frame. A host that took this option while importing `modules/ewm.nix`
-would start a compositor that cannot draw its editor.
+and Neomacs has no pwayl backend. The route that does work is the one EWM's own
+module was built for: Neomacs reaches the compositor as a **Wayland client**.
 
-That combination is an **assertion failure**, not a silent misbuild, because the
-failure mode is a desktop that comes up and shows nothing.
+The daemon starts unhosted, `ewm-start-module` brings the compositor up inside
+it, and the first graphical frame opens the connection. Nothing composites
+Neomacs' frame through pwayl; the compositor and the editor are the same
+process, and the editor's frame is a client of its own compositor.
+
+Verified 2026-12-10 on rafik, against Neomacs built from
+`patches/neomacs-late-gui-connection.patch` and EWM built from
+`patches/ewm-headless-backend.patch` and `patches/ewm-socket-name.patch`:
+
+1. A Neomacs daemon starts with `WAYLAND_DISPLAY` naming a socket that does not
+   exist yet.
+2. `(ewm-start-module)` returns `EWM-STARTED`; the compositor comes up headless
+   inside the daemon and `(ewm-running)` is `t`.
+3. `(x-open-connection "wayland-ewm-headless")` returns `OPEN-OK`. The display
+   string is the connection's `terminal_name()`, which for a Wayland connection
+   is the socket name; `"wayland"` is refused with `Display wayland can't be
+   opened`.
+4. `(make-frame '((window-system . neo)))` — the call `ewm--make-output-frame`
+   makes — succeeds, and `(ewm--output-managed-p frame)` is non-nil for every
+   GUI frame EWM created.
+
+The daemon stays up throughout, with the render loop, the input bridge and EWM's
+own threads. `(ewm--window-system)` returns `neo` **after** the connection and
+signals before it, because `load_neomacs_gui_term_layer` is what provides
+`neomacs` and a daemon reaches it only when it opens a graphical connection.
+
+Before that series, the combination is still refused by the assertion in
+`home/emacs-daemon.nix`: without it a host would start a compositor that cannot
+draw its editor. The failure mode is a desktop that comes up and shows nothing,
+which is why it was an assertion rather than a warning.
 
 ## Why three inputs are not followed
 
@@ -85,9 +111,11 @@ second node for either.
 
 ## Exit conditions
 
-- **EWM gains a Neomacs display backend.** The assertion in
-  `home/emacs-daemon.nix` and the incompatibility note in `emacs/neomacs.nix`
-  both drop, and the option becomes available on EWM hosts.
+- **The Neomacs series lands upstream.** `patches/neomacs-late-gui-connection.patch`
+  drops, `emacs/neomacs.nix` goes back to the bare overlay application, and the
+  pin in `flake.lock` advances past it. Until then the patch is what makes the
+  EWM combination work, and it is applied in the derivation so the lock stays
+  the revision it names.
 - **Neomacs closes the mutation-path gap** above. The table here is then a
   straightforward win rather than a trade.
 - **nixpkgs gains `neomacs`.** The input, the overlay application in
