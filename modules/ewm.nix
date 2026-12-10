@@ -1,4 +1,4 @@
-{ config, lib, pkgs, ewm, ... }:
+{ config, lib, pkgs, ewm, neomacs, ... }:
 
 let
   # EWM builds on Smithay, whose libdisplay-info-sys 0.3.0 requires
@@ -154,13 +154,22 @@ in
 
     # ...and the base a consumer's own Emacs packages are compiled against, so
     # it never names the variant itself (emanix.emacs.base, declared in
-    # home/emacs.nix). Same hard-definition reasoning as the switch above: on
-    # this host the GPU build IS the Emacs, and byte-code compiled against
+    # home/emacs.nix). Same hard-definition reasoning as the switch above: the
+    # build named here IS the Emacs on this host, and byte-code compiled against
     # anything else is byte-code for an interpreter that never loads it — which
     # is what dotfiles' profile-installed ement/mu4e/kkp were doing.
     # emacs-daemon.nix sets the pgtk base on hosts that do not import this
     # module.
-    emanix.emacs.base = pwaylEmacs;
+    #
+    # Neomacs is a valid base here, and is the one a host opts into with
+    # emanix.emacs.neomacs.enable. It reaches the compositor as a Wayland client
+    # rather than through a pwayl backend, so nothing about importing this
+    # module requires pwayl specifically — only that the base named here is the
+    # same build the daemon runs, which is why the choice lives in one place.
+    emanix.emacs.base =
+      if config.home-manager.users.${config.emanix.username}.emanix.emacs.neomacs.enable
+      then import ../emacs/neomacs.nix { inherit pkgs neomacs; }
+      else pwaylEmacs;
   };
   # Autologin is OPT-IN, and defaults OFF.
   #
