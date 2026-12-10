@@ -286,7 +286,14 @@ in
           # whole life), so a foreground call only returns after Emacs has
           # already exited — every poll was a post-mortem that always read
           # "never started", even for a daemon that came up and died in 2s.
-          env LIBSEAT_BACKEND=logind XKB_DEFAULT_OPTIONS=ctrl:nocaps /run/current-system/sw/bin/ewm-launch &
+          # Keep the session's output. This runs from the login shell, so
+          # without a redirect both streams go to the console and are gone by
+          # the time anyone reads them — a desktop that fails to come up leaves
+          # nothing behind to say why, and the journal has only the compositor's
+          # own lines because those come from the module, not from stdout.
+          _ewm_log="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/ewm-session.log"
+          env LIBSEAT_BACKEND=logind XKB_DEFAULT_OPTIONS=ctrl:nocaps \
+            /run/current-system/sw/bin/ewm-launch >"$_ewm_log" 2>&1 &
           _ewm_launcher=$!
           # Wait for the daemon rather than sleeping a fixed time: a cold first
           # boot is the slowest the machine will ever be, and a fixed sleep
