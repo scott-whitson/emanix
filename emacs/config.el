@@ -478,9 +478,9 @@ path-specific groups from the personal layer.")
 ;; run is a per-user editor preference, the same argument that moved nixd,
 ;; basedpyright and pi-coding-agent out of packages.nix — and a distro that
 ;; wires eglot to a binary it does not install leaves any consumer without
-;; that binary staring at a failed connection. eglot's own defaults still
-;; apply, and the consumer extension point (~/.config/emacs/personal.el,
-;; loaded last) is where to state a contract:
+;; that binary staring at a failed connection. eglot's own server-program
+;; defaults still apply, and the consumer extension point
+;; (~/.config/emacs/personal.el, loaded last) is where to state a contract:
 ;;
 ;;   (with-eval-after-load 'eglot
 ;;     (add-to-list 'eglot-server-programs '(nix-ts-mode . ("nixd"))))
@@ -489,6 +489,17 @@ path-specific groups from the personal layer.")
 ;; the distro does own. With no server installed it is simply inert.
 (dolist (hook '(nix-ts-mode-hook python-ts-mode-hook))
   (add-hook hook #'eglot-ensure))
+
+;; eglot's defaults assume a session measured in hours: a 2 MB events buffer in
+;; full JSON, and a connect that blocks for 3 s. This daemon is measured in
+;; days. Eldoc already carries the at-point action, so the left-fringe bitmap
+;; eglot would otherwise draw is dropped.
+(with-eval-after-load 'eglot
+  (setq eglot-events-buffer-config '(:size 0 :format short)
+        eglot-sync-connect 0
+        eglot-autoshutdown t
+        eglot-extend-to-xref t
+        eglot-code-action-indications '(eldoc-hint)))
 
 ;; Format on save. nixpkgs-fmt is this repo's own formatter (flake.nix exposes
 ;; it as `formatter`), so `nix fmt` and a save from Emacs produce identical

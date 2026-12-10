@@ -12,3 +12,21 @@
 (menu-bar-mode -1)
 (tool-bar-mode -1)
 (scroll-bar-mode -1)
+
+;; Dialogs and tooltips are the two UI paths a theme cannot reach, and each one
+;; opens a frame the compositor then has to place. `tooltip' is preloaded, so
+;; `tooltip-mode' is callable this early.
+(setq use-dialog-box nil
+      use-file-dialog nil)
+(tooltip-mode -1)
+
+;; One read() per process chunk, 64 KiB by default. eglot (LSP JSON) and ghostel
+;; (terminal output) both exceed that per round trip.
+(setq read-process-output-max (* 1024 1024))
+
+;; pgtk only, and the pwayl/EWM build has no pgtk feature at all -- hence the
+;; guard. pgtk makes `make-frame-invisible' wait this timeout out in full
+;; (bug#81014), and corfu hides its popup with that call, from
+;; `corfu--hide-frame-deferred'.
+(when (boundp 'pgtk-wait-for-event-timeout)
+  (setq pgtk-wait-for-event-timeout 0.001))
