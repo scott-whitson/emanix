@@ -86,7 +86,7 @@ index 772c39d46d..6659bc5fa8 100644
      let identity = event_loop
          .display_identity(resolver, system_name)
 diff --git a/crates/neomacs/src/main.rs b/crates/neomacs/src/main.rs
-index 40d1475352..1f8cfac278 100644
+index 40d1475352..d094766145 100644
 --- a/crates/neomacs/src/main.rs
 +++ b/crates/neomacs/src/main.rs
 @@ -163,8 +163,9 @@ use neomacs_display_runtime::thread_comm::VideoSessionCommand;
@@ -111,19 +111,21 @@ index 40d1475352..1f8cfac278 100644
  
  use neovm_core::buffer::{BufferId, EmacsBytePos, EmacsByteRange, LispCharPos1};
  use neovm_core::emacs_core::Value;
-@@ -1521,6 +1525,11 @@ struct PrimaryWindowDisplayHost {
-     font_sizing: FontSizing,
-     primary_frame: PrimaryFrame,
-     gui_startup: Option<GuiStartupParameters>,
-+    /// Owns the first-window handshake the render loop waits on. The publisher
-+    /// inside `gui_startup` is only a weak reference into this, so dropping it
-+    /// disconnects the render loop, which then asks Emacs to shut down. The
-+    /// host is the natural owner: it lives exactly as long as the connection.
-+    _initial_window: startup_frame::InitialWindowOwner,
-     last_window_titles: Mutex<HashMap<neovm_core::window::FrameId, LispString>>,
-     last_geometry_hints:
-         Mutex<HashMap<neovm_core::window::FrameId, neovm_core::window::GuiFrameGeometryHints>>,
-@@ -4902,18 +4911,28 @@ fn load_neomacs_gui_term_layer(evaluator: &mut Context) {
+@@ -1581,6 +1585,13 @@ static NEXT_OPENING_GUI_FRAME_CLAIM: std::sync::atomic::AtomicU64 =
+ struct GuiStartupParameters {
+     display: BootstrapDisplayConfig,
+     preferred_font: Option<String>,
++    /// Owns the first-window handshake the render loop waits on. It lives HERE,
++    /// beside `publisher`, because that is only a weak reference into it:
++    /// keeping both in one struct is what stops a later edit from storing the
++    /// weak half without the strong one. Dropping the owner disconnects the
++    /// render loop, which reads that as "the evaluator exited before creating a
++    /// GUI frame" and asks Emacs to shut down.
++    initial_window: startup_frame::InitialWindowOwner,
+     publisher: startup_frame::InitialWindowPublisher,
+     primary_frame: Arc<Mutex<Option<FrameId>>>,
+     pending_request: Option<GuiFrameHostRequest>,
+@@ -4902,18 +4913,28 @@ fn load_neomacs_gui_term_layer(evaluator: &mut Context) {
  
  /// Run native dispatch on its owning thread, join the evaluator on shutdown,
  /// and preserve daemon re-exec semantics when Lisp requests a restart.
@@ -164,7 +166,7 @@ index 40d1475352..1f8cfac278 100644
      let render_waker = GuiEventLoopWaker::new(event_loop.create_proxy());
      let image_decoder = neomacs_display_runtime::render_thread::ImageDecoder::new();
      let image_decode_client = image_decoder.client();
-@@ -4934,16 +4953,52 @@ fn run_gui_main_thread(
+@@ -4934,16 +4955,52 @@ fn run_gui_main_thread(
                  )))
          {
              tracing::error!(%error, "failed to queue initial font rendering preferences");
@@ -221,7 +223,7 @@ index 40d1475352..1f8cfac278 100644
      #[cfg(feature = "neo-term")]
      let shared_terminals = new_shared_terminals();
  
-@@ -5221,31 +5276,252 @@ fn maybe_report_jit_stats(_evaluator: &Context) {}
+@@ -5221,31 +5278,252 @@ fn maybe_report_jit_stats(_evaluator: &Context) {}
  
  /// Own the Lisp context for the graphical connection's lifetime. Daemons keep
  /// their initial terminal state until a client requests a graphical frame.
@@ -495,7 +497,7 @@ index 40d1475352..1f8cfac278 100644
      // GNU's `x_term_init'/`pgtk_term_init' create an output_x_window/output_pgtk
      // terminal and name it after the display connection (":0", "wayland-0", …),
      // not "initial_terminal". Both halves matter: Elisp that keys off
-@@ -5277,28 +5553,36 @@ fn run_gui_evaluator_worker(
+@@ -5277,28 +5555,36 @@ fn run_gui_evaluator_worker(
      if startup.daemon.is_none() {
          evaluator.set_variable("baud-rate", Value::fixnum(19200));
      }
@@ -540,7 +542,7 @@ index 40d1475352..1f8cfac278 100644
      let mut input_publisher = InputPublisher::new(
          input.clone(),
          InputRoute::gui(Arc::clone(&primary_frame)),
-@@ -5306,6 +5590,8 @@ fn run_gui_evaluator_worker(
+@@ -5306,6 +5592,8 @@ fn run_gui_evaluator_worker(
          evaluator.quit_requested.clone(),
      );
      let image_redisplay_waker = RedisplayWaker::new(input.clone());
@@ -549,20 +551,17 @@ index 40d1475352..1f8cfac278 100644
      evaluator.set_display_host(Box::new(PrimaryWindowDisplayHost {
          resources,
          system_fonts: bootstrap_display.font_defaults.system_fonts(),
-@@ -5316,10 +5602,11 @@ fn run_gui_evaluator_worker(
-         render_waker: Some(render_waker.clone()),
-         font_sizing: bootstrap_display.font_sizing(),
-         primary_frame: PrimaryFrame::Awaiting,
-+        _initial_window: native_startup,
+@@ -5319,7 +5607,8 @@ fn run_gui_evaluator_worker(
          gui_startup: Some(GuiStartupParameters {
              display: bootstrap_display.clone(),
              preferred_font,
 -            publisher: native_startup.publisher(),
++            initial_window: native_startup,
 +            publisher: initial_window_publisher,
              primary_frame: Arc::clone(&primary_frame),
              pending_request: None,
              pending_position: None,
-@@ -5337,7 +5624,7 @@ fn run_gui_evaluator_worker(
+@@ -5337,7 +5626,7 @@ fn run_gui_evaluator_worker(
          image_catalog: Rc::new(AsyncImageCatalog::new(
              emacs_comms.cmd_tx.clone(),
              Some(render_waker.clone()),
@@ -571,7 +570,7 @@ index 40d1475352..1f8cfac278 100644
              Some(image_redisplay_waker),
              image_decode_client,
          )),
-@@ -5349,15 +5636,30 @@ fn run_gui_evaluator_worker(
+@@ -5349,15 +5638,30 @@ fn run_gui_evaluator_worker(
          frame_opacity: Arc::clone(&emacs_comms.frame_opacity),
          requested_frame_shader: Mutex::new(None),
          #[cfg(feature = "neo-term")]
@@ -605,7 +604,7 @@ index 40d1475352..1f8cfac278 100644
      let mut font_changes = font_observer.take_changes();
      #[cfg(target_os = "linux")]
      let mut font_render_changes = font_observer.take_raster_changes();
-@@ -5365,13 +5667,14 @@ fn run_gui_evaluator_worker(
+@@ -5365,13 +5669,14 @@ fn run_gui_evaluator_worker(
      let mut font_render_changes: crossbeam_channel::Receiver<
          neomacs_display_protocol::DesktopFontRenderOptions,
      > = crossbeam_channel::never();
@@ -624,7 +623,7 @@ index 40d1475352..1f8cfac278 100644
              let mut pending_font_render_options = None;
              loop {
                  // Both transport queues are bounded. Keep draining native
-@@ -5467,9 +5770,7 @@ fn run_gui_evaluator_worker(
+@@ -5467,9 +5772,7 @@ fn run_gui_evaluator_worker(
                                          },
                                      ..
                                  },
@@ -635,7 +634,7 @@ index 40d1475352..1f8cfac278 100644
                              _ => {
                                  trailing = Some(next);
                                  break;
-@@ -5490,6 +5791,60 @@ fn run_gui_evaluator_worker(
+@@ -5490,6 +5793,60 @@ fn run_gui_evaluator_worker(
              }
          })
          .expect("Failed to spawn input bridge thread");
@@ -696,7 +695,7 @@ index 40d1475352..1f8cfac278 100644
  
      evaluator.init_input_system();
      evaluator.set_tty_frame_host_factory(Box::new(secondary_tty::SecondaryTtyFactory::new(
-@@ -5579,10 +5934,8 @@ fn run_gui_evaluator_worker(
+@@ -5579,10 +5936,8 @@ fn run_gui_evaluator_worker(
      tracing::info!("Entering GNU command loop on GUI evaluator worker...");
      mark_jit_command_loop_entry();
      let exit_status = neovm_core::emacs_core::keyboard::recursive_edit(&mut evaluator);
@@ -709,7 +708,7 @@ index 40d1475352..1f8cfac278 100644
      if exit_status.is_ok() {
          tracing::info!("Command loop exited normally");
      } else {
-@@ -6214,14 +6567,23 @@ pub unsafe fn run(mode: RuntimeMode) {
+@@ -6214,14 +6569,23 @@ pub unsafe fn run(mode: RuntimeMode) {
              tty_popup_force_full_redraw.clone(),
          )));
      }
@@ -734,7 +733,7 @@ index 40d1475352..1f8cfac278 100644
          let input_publisher = PrimaryInputPublisher::new(
              input.clone(),
              Arc::clone(&primary_window_size),
-@@ -6301,6 +6663,21 @@ pub unsafe fn run(mode: RuntimeMode) {
+@@ -6301,6 +6665,28 @@ pub unsafe fn run(mode: RuntimeMode) {
          )
      };
  
@@ -746,6 +745,13 @@ index 40d1475352..1f8cfac278 100644
 +    if startup.daemon.is_some()
 +        && let Some(input) = late_gui_input
 +    {
++        // The layer that installs the neo frame-creation method. The startup
++        // GUI path loads it before any frame is asked for; a daemon has to load
++        // it too, or `(make-frame '((window-system . neo)))` — which is what a
++        // compositor calls — has no method to dispatch to and no connection is
++        // ever opened. Nothing here needs a display: it provides `neomacs' and
++        // loads two Lisp libraries.
++        load_neomacs_gui_term_layer(&mut evaluator);
 +        set_graphical_connection_establisher(Box::new(LateGraphicalConnectionEstablisher {
 +            startup: startup.clone(),
 +            interactivity,
@@ -756,8 +762,64 @@ index 40d1475352..1f8cfac278 100644
      // GNU --batch installs no primary keyboard receiver. Interactive daemon
      // sessions retain secondary input without creating primary TTY I/O.
      match input_connection {
+diff --git a/crates/neomacs/src/startup_frame.rs b/crates/neomacs/src/startup_frame.rs
+index 5cc995c8f0..de7739fd8c 100644
+--- a/crates/neomacs/src/startup_frame.rs
++++ b/crates/neomacs/src/startup_frame.rs
+@@ -94,6 +94,51 @@ impl InitialWindowPublisher {
+             InitialWindowStatus::Closed => {}
+         }
+     }
++
++    /// A publisher whose owner has already gone, for the test below. Not
++    /// reachable in production: the only way to obtain one is
++    /// `InitialWindowOwner::publisher`, and the owner holds the strong half.
++    #[cfg(test)]
++    pub(super) fn detached() -> Self {
++        Self {
++            state: std::rc::Weak::new(),
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::{InitialWindowOwner, InitialWindowPublisher};
++
++    /// What the render loop sees when `InitialWindowOwner` drops.
++    ///
++    /// This is the failure the host has to avoid, and it is silent: the
++    /// publisher keeps answering, it just answers "the evaluator exited". The
++    /// render loop reads that as a reason to shut Emacs down, so an owner that
++    /// does not outlive the connection takes the whole session with it rather
++    /// than failing the one frame that needed it.
++    #[test]
++    fn a_publisher_without_its_owner_reads_as_a_departed_evaluator() {
++        let detached = InitialWindowPublisher::detached();
++        assert!(!detached.is_waiting());
++    }
++
++    /// The other half, and the reason the owner is a required field rather than
++    /// an `Option`: while the owner is held, the publisher reports the
++    /// handshake as still waiting.
++    ///
++    /// `InitialWindowOwner::new` needs a reply, and a reply needs a winit event
++    /// loop, which needs a display — so this asserts the shape rather than the
++    /// value. It fails to COMPILE if `initial_window` is removed or made
++    /// optional, which is the edit that caused the regression this guards.
++    #[test]
++    fn the_owner_is_a_required_field_of_the_startup_parameters() {
++        fn assert_required(params: &super::super::GuiStartupParameters) {
++            let _owner: &InitialWindowOwner = &params.initial_window;
++            let _publisher: &InitialWindowPublisher = &params.publisher;
++        }
++        let _ = assert_required;
++    }
+ }
+ 
+ #[derive(Debug, strum::Display)]
 diff --git a/crates/neovm-display/src/emacs_core/display/display/mod.rs b/crates/neovm-display/src/emacs_core/display/display/mod.rs
-index e136feca69..6c072bce4f 100644
+index e136feca69..0aca185bb4 100644
 --- a/crates/neovm-display/src/emacs_core/display/display/mod.rs
 +++ b/crates/neovm-display/src/emacs_core/display/display/mod.rs
 @@ -3810,8 +3810,23 @@ pub(crate) fn ensure_daemon_graphical_connection(
@@ -785,6 +847,30 @@ index e136feca69..6c072bce4f 100644
          }
      };
      // Reopening frames must not reset a live graphical keyboard's forwarded
+@@ -3828,6 +3843,23 @@ pub(crate) fn ensure_daemon_graphical_connection(
+         // `x-resource-name`/`x-resource-class`.
+         eval.initialize_graphical_terminal(identity);
+         eval.set_variable("baud-rate", Value::fixnum(19200));
++        // Seed the window-system global the same way GNU's `x_term_init' does
++        // when it creates the graphical terminal.
++        //
++        // A daemon that acquires a display later still has its TTY frame
++        // selected, so `active_window_system_symbol' — the selected frame's
++        // window system, then this global — answers false and
++        // `x_window_system_active' with it. The first
++        // `window-system-initialization' opens the connection and then fails
++        // in `create-fontset-from-x-resource', which reads X resources and
++        // needs the window system to be active. The frame it was asked for is
++        // never created; a second attempt succeeds, which is what makes the
++        // first failure look like a missing display rather than a missing
++        // global.
++        eval.set_variable(
++            "initial-window-system",
++            Value::symbol(gui_window_system_symbol()),
++        );
+         eval.sync_keyboard_terminal_owner();
+         publish_gui_window_identity(eval, backend)?;
+     }
 diff --git a/crates/neovm-display/src/emacs_core/display/display/tests/display_test.rs b/crates/neovm-display/src/emacs_core/display/display/tests/display_test.rs
 index 0956a0e5d4..480ac95fef 100644
 --- a/crates/neovm-display/src/emacs_core/display/display/tests/display_test.rs
