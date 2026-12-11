@@ -39,6 +39,26 @@ index 3e872c488d..4dc32302e7 100644
  pub(crate) fn build_render_event_loop_any_thread() -> Result<super::RenderEventLoop, String> {
      build_render_event_loop_impl(true).map(super::RenderEventLoop)
  }
+diff --git a/crates/neomacs-display-runtime/src/render_thread/lifecycle.rs b/crates/neomacs-display-runtime/src/render_thread/lifecycle.rs
+index 551f912ee6..5e7703081f 100644
+--- a/crates/neomacs-display-runtime/src/render_thread/lifecycle.rs
++++ b/crates/neomacs-display-runtime/src/render_thread/lifecycle.rs
+@@ -1547,7 +1547,14 @@ impl RenderApp {
+         //
+         // Solution: leak the adapter to prevent eglTerminate from ever running.
+         // The OS reclaims all GPU resources on process exit anyway.
+-        tracing::info!("Event loop exiting, cleaning up GPU resources");
++        // Name the reason, not just the fact. A render loop that exits on its
++        // own takes the session with it — it sends WindowClose on the way out,
++        // and the command loop reads that as Emacs being asked to quit. Without
++        // this the only trace is that something stopped.
++        tracing::info!(
++            "Event loop exiting, cleaning up GPU resources (reason={:?})",
++            self.lifecycle_flags.shutdown_reason()
++        );
+ 
+         self.window_icon.shutdown();
+         self.presentation_observer.shutdown();
 diff --git a/crates/neomacs-display-runtime/src/render_thread/mod.rs b/crates/neomacs-display-runtime/src/render_thread/mod.rs
 index 772c39d46d..6659bc5fa8 100644
 --- a/crates/neomacs-display-runtime/src/render_thread/mod.rs

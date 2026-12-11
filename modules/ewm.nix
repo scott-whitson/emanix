@@ -298,10 +298,15 @@ in
           # is silent by default, including the render loop's own account of why
           # it exited. Separate file from the redirect, because the appender
           # opens its own handle and the two would interleave.
-          _ewm_log_dir="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+          # Under $HOME, not $XDG_RUNTIME_DIR: the whole point is to read these
+          # after a session that failed, and the only way back from a failed
+          # session is a reboot — which a tmpfs does not survive. Measured
+          # 2026-12-10: two failed attempts left nothing to read.
+          _ewm_log_dir="$HOME/.local/state/ewm"
+          mkdir -p "$_ewm_log_dir"
           env LIBSEAT_BACKEND=logind XKB_DEFAULT_OPTIONS=ctrl:nocaps \
-            NEOMACS_LOG_FILE="$_ewm_log_dir/ewm-neomacs.log" \
-            /run/current-system/sw/bin/ewm-launch >"$_ewm_log_dir/ewm-session.log" 2>&1 &
+            NEOMACS_LOG_FILE="$_ewm_log_dir/neomacs.log" \
+            /run/current-system/sw/bin/ewm-launch >"$_ewm_log_dir/session.log" 2>&1 &
           _ewm_launcher=$!
           # Wait for the daemon rather than sleeping a fixed time: a cold first
           # boot is the slowest the machine will ever be, and a fixed sleep
