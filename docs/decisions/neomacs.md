@@ -111,17 +111,23 @@ does not render. On hardware, more faults sat behind it:
   queued, so the first frame kept its requested 672x663 inside a 1920x1200
   window. That suppression is upstream Neomacs code, and the fix applies to any
   compositor that dictates the size.
+- Neomacs made a frame-size request on a new frame wait up to 5 seconds for the
+  renderer. EWM from `46963be` sends a frame's first configure only after Lisp
+  places the frame, so the two waited on each other and the first frame
+  appeared about 5 seconds late. The wait now gives an unmapped window 100 ms,
+  which is GNU's `pgtk-wait-for-event-timeout` default, and then leaves the
+  request queued. That wait is upstream Neomacs code.
 - One earlier build reopened the connection about once a second. That has not
   recurred since the session reset was removed, and the daemon now logs
   "opening a late graphical connection" once per open, so a recurrence would be
   visible.
 
-The series is rebased onto upstream `f6ab49e3` and carries a weston-headless
-acceptance test for the late connection and one for the dictated size. Verified
-2026-12-11 on rafik with EWM `e14a293`: a cold boot reaches a full-size, working
-Neomacs frame on each output. One late open is logged. The first frame appears
-about 5 seconds late, because EWM now waits for Lisp to place a frame before
-configuring it, while Lisp waits up to 5 seconds for the renderer.
+The series is rebased onto upstream `f6ab49e3`. It carries weston-headless tests
+for the late connection, for a size the compositor dictates, and for a
+compositor that configures only after Lisp acts. Verified 2026-12-11 on rafik
+with EWM `e14a293`: a cold boot reaches a full-size, working Neomacs frame on
+each output. One late open is logged, and the window exists 0.6 seconds after
+the connection opens.
 
 Before that series, the combination is still refused by the assertion in
 `home/emacs-daemon.nix`: without it a host would start a compositor that cannot

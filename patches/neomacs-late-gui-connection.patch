@@ -103,7 +103,7 @@ index c57d738d67..54349c1e89 100644
 +    assert!(!wayland_display_socket_exists("wayland-late", None));
 +}
 diff --git a/crates/neomacs-display-runtime/src/render_thread/bootstrap.rs b/crates/neomacs-display-runtime/src/render_thread/bootstrap.rs
-index 4b5cfc9c9a..f3ba0c1cc5 100644
+index 4b5cfc9c9a..45a952d3bd 100644
 --- a/crates/neomacs-display-runtime/src/render_thread/bootstrap.rs
 +++ b/crates/neomacs-display-runtime/src/render_thread/bootstrap.rs
 @@ -299,7 +299,9 @@ impl RenderApp {
@@ -117,7 +117,7 @@ index 4b5cfc9c9a..f3ba0c1cc5 100644
              let emacs_frame_id = state.render.emacs_frame_id;
              let has_queued_primary_resize = self.startup_commands.iter().any(|command| {
                  matches!(
-@@ -312,10 +314,14 @@ impl RenderApp {
+@@ -312,10 +314,12 @@ impl RenderApp {
                      RenderCommand::Window(WindowCommand::SetWindowSize { .. })
                  )
              });
@@ -128,15 +128,13 @@ index 4b5cfc9c9a..f3ba0c1cc5 100644
 +            let (width, height) = native.content_size();
 +            let (width, height) =
 +                super::state::emacs_pixels_from_window_size(width, height, native.scale_factor);
-+            if self.requested_content_size.publishes_created_size(
-+                has_queued_primary_resize,
-+                width,
-+                height,
-+            ) {
++            if self.requested_content_size.is_none_or(|requested| {
++                requested.publishes_created_size(has_queued_primary_resize, width, height)
++            }) {
                  native.note_published_content_size(
                      emacs_frame_id,
                      width,
-@@ -699,7 +705,7 @@ pub(crate) fn build_render_event_loop_with_display(
+@@ -699,7 +703,7 @@ pub(crate) fn build_render_event_loop_with_display(
      build_render_event_loop_impl(false, explicit_display).map(super::RenderEventLoop)
  }
  
@@ -145,6 +143,23 @@ index 4b5cfc9c9a..f3ba0c1cc5 100644
  pub(crate) fn build_render_event_loop_any_thread() -> Result<super::RenderEventLoop, String> {
      build_render_event_loop_impl(true, None).map(super::RenderEventLoop)
  }
+diff --git a/crates/neomacs-display-runtime/src/render_thread/lifecycle.rs b/crates/neomacs-display-runtime/src/render_thread/lifecycle.rs
+index 551f912ee6..2ce37c875d 100644
+--- a/crates/neomacs-display-runtime/src/render_thread/lifecycle.rs
++++ b/crates/neomacs-display-runtime/src/render_thread/lifecycle.rs
+@@ -469,8 +469,12 @@ impl RenderApp {
+                 height,
+                 title
+             );
++            self.requested_content_size = Some(super::startup::InitialWindowSize { width, height });
+             match event_loop.create_window(attrs) {
+                 Ok(window) => {
++                    // The compositor has configured the window, so a wait for
++                    // the GPU now ends without Lisp having to act first.
++                    self.image_metadata.mark_primary_window_mapped();
+                     let window: Arc<dyn winit::window::Window> = Arc::from(window);
+                     if matches!(visibility, crate::thread_comm::WindowVisibility::Iconified) {
+                         window.set_minimized(true);
 diff --git a/crates/neomacs-display-runtime/src/render_thread/mod.rs b/crates/neomacs-display-runtime/src/render_thread/mod.rs
 index abf65ae4df..db610f9383 100644
 --- a/crates/neomacs-display-runtime/src/render_thread/mod.rs
@@ -225,32 +240,141 @@ index aec2d4321d..ac6021985c 100644
          // A suspended or fully covered surface cannot replace the dimensions
          // needed to recreate the editor when native surfaces become available.
 diff --git a/crates/neomacs-display-runtime/src/render_thread/state.rs b/crates/neomacs-display-runtime/src/render_thread/state.rs
-index b8d1ad9cf7..ba29e415c4 100644
+index b8d1ad9cf7..112171a198 100644
 --- a/crates/neomacs-display-runtime/src/render_thread/state.rs
 +++ b/crates/neomacs-display-runtime/src/render_thread/state.rs
-@@ -1074,6 +1074,9 @@ pub(super) struct RenderApp {
+@@ -128,6 +128,9 @@ pub struct ImageRenderState {
+     renderer_phase: std::sync::atomic::AtomicU8,
+     renderer_phase_lock: Mutex<()>,
+     renderer_phase_changed: Condvar,
++    /// Set once the compositor has configured the primary native window and
++    /// `create_window` has returned it, which is before the GPU is ready.
++    primary_window_mapped: std::sync::atomic::AtomicBool,
+ }
+ 
+ /// Lifecycle of the renderer that owns the image cache.
+@@ -174,6 +177,7 @@ impl Default for ImageRenderState {
+             renderer_phase: std::sync::atomic::AtomicU8::new(RendererPhase::NotStarted as u8),
+             renderer_phase_lock: Mutex::new(()),
+             renderer_phase_changed: Condvar::new(),
++            primary_window_mapped: std::sync::atomic::AtomicBool::new(false),
+         }
+     }
+ }
+@@ -349,9 +353,53 @@ impl ImageRenderState {
+     /// `Ready` or `Exited`) or `timeout` elapses.
+     #[must_use]
+     pub fn wait_until_renderer_ready(&self, timeout: std::time::Duration) -> RendererPhase {
+-        let phase = self.renderer_phase();
+-        if phase != RendererPhase::NotStarted {
+-            return phase;
++        self.wait_for_phase_change(timeout, || {
++            self.renderer_phase() != RendererPhase::NotStarted
++        });
++        self.renderer_phase()
++    }
++
++    /// Record that the compositor configured the primary native window.
++    pub fn mark_primary_window_mapped(&self) {
++        let _guard = self
++            .renderer_phase_lock
++            .lock()
++            .unwrap_or_else(|poisoned| poisoned.into_inner());
++        self.primary_window_mapped.store(true, Ordering::Release);
++        self.renderer_phase_changed.notify_all();
++    }
++
++    /// [`Self::wait_until_renderer_ready`] for a window that may not be mapped
++    /// yet: give up after `map_timeout` unless the compositor has configured
++    /// the primary native window by then.
++    ///
++    /// A compositor may configure a new window only after Emacs acts on it.
++    /// EWM sends the first configure once Lisp has placed the frame, and Lisp
++    /// cannot place it while it waits here, so an unbounded wait for the GPU
++    /// would stall until `ready_timeout`. GNU's pgtk build bounds the wait for
++    /// a new frame's map by `pgtk-wait-for-event-timeout` the same way, and
++    /// treats a frame that has not mapped by then as invisible.
++    pub fn wait_until_renderer_ready_once_mapped(
++        &self,
++        map_timeout: std::time::Duration,
++        ready_timeout: std::time::Duration,
++    ) -> RendererPhase {
++        let start = std::time::Instant::now();
++        let mapped = self.wait_for_phase_change(map_timeout, || {
++            self.primary_window_mapped.load(Ordering::Acquire)
++                || self.renderer_phase() != RendererPhase::NotStarted
++        });
++        if !mapped {
++            return self.renderer_phase();
++        }
++        self.wait_until_renderer_ready(ready_timeout.saturating_sub(start.elapsed()))
++    }
++
++    /// Wait on the phase condition variable until `done` holds or `timeout`
++    /// elapses. Returns whether `done` held.
++    fn wait_for_phase_change(&self, timeout: std::time::Duration, done: impl Fn() -> bool) -> bool {
++        if done() {
++            return true;
+         }
+         let deadline = std::time::Instant::now() + timeout;
+         let mut guard = self
+@@ -359,25 +407,17 @@ impl ImageRenderState {
+             .lock()
+             .unwrap_or_else(|poisoned| poisoned.into_inner());
+         loop {
+-            let phase = self.renderer_phase();
+-            if phase != RendererPhase::NotStarted {
+-                return phase;
++            if done() {
++                return true;
+             }
+             let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+             if remaining.is_zero() {
+-                return phase;
+-            }
+-            match self.renderer_phase_changed.wait_timeout(guard, remaining) {
+-                Ok((next, result)) => {
+-                    guard = next;
+-                    if result.timed_out() {
+-                        return self.renderer_phase();
+-                    }
+-                }
+-                Err(poisoned) => {
+-                    guard = poisoned.into_inner().0;
+-                }
++                return false;
+             }
++            guard = match self.renderer_phase_changed.wait_timeout(guard, remaining) {
++                Ok((next, _)) => next,
++                Err(poisoned) => poisoned.into_inner().0,
++            };
+         }
+     }
+ 
+@@ -1074,6 +1114,10 @@ pub(super) struct RenderApp {
      pub(super) startup_input: Option<super::gpu_startup::StartupInputReplay>,
      /// Last usable editor area for recreating a window during GPU startup.
      pub(super) pending_content_size: super::startup::InitialWindowSize,
-+    /// The size Emacs asked for when it prepared the primary window, in Emacs
-+    /// pixels. Emacs assumes it until the renderer publishes another.
-+    pub(super) requested_content_size: super::startup::InitialWindowSize,
++    /// The size, in Emacs pixels, the primary native window was last asked to
++    /// be created at. Emacs assumes it until the renderer publishes another.
++    /// `None` before the first creation.
++    pub(super) requested_content_size: Option<super::startup::InitialWindowSize>,
      pub(super) gpu_startup_cancelled: Arc<std::sync::atomic::AtomicBool>,
      pub(super) startup_error: Option<String>,
      pub(super) startup_commands: std::collections::VecDeque<crate::thread_comm::RenderCommand>,
-@@ -1333,6 +1336,7 @@ impl RenderApp {
+@@ -1333,6 +1377,7 @@ impl RenderApp {
              gpu_startup: None,
              startup_input: None,
              pending_content_size: super::startup::InitialWindowSize { width, height },
-+            requested_content_size: super::startup::InitialWindowSize { width, height },
++            requested_content_size: None,
              gpu_startup_cancelled: Default::default(),
              startup_error: None,
              startup_commands: Default::default(),
 diff --git a/crates/neomacs-display-runtime/src/render_thread/tests/startup_test.rs b/crates/neomacs-display-runtime/src/render_thread/tests/startup_test.rs
-index 4277651205..b5338b2c28 100644
+index 4277651205..4a66185fcb 100644
 --- a/crates/neomacs-display-runtime/src/render_thread/tests/startup_test.rs
 +++ b/crates/neomacs-display-runtime/src/render_thread/tests/startup_test.rs
-@@ -79,3 +79,17 @@ fn pending_gpu_evaluator_shutdown_finishes_gracefully() {
+@@ -79,3 +79,49 @@ fn pending_gpu_evaluator_shutdown_finishes_gracefully() {
          Ok(RenderLoopExit::Finished)
      ));
  }
@@ -268,8 +392,40 @@ index 4277651205..b5338b2c28 100644
 +    // A size the compositor chose is news even with a resize queued.
 +    assert!(requested.publishes_created_size(true, 1920, 1200));
 +}
++
++#[test]
++fn the_renderer_wait_ends_at_the_map_timeout_while_the_window_is_unmapped() {
++    let state = crate::render_thread::ImageRenderState::default();
++    let start = std::time::Instant::now();
++    let phase = state.wait_until_renderer_ready_once_mapped(
++        std::time::Duration::from_millis(50),
++        std::time::Duration::from_secs(5),
++    );
++    assert_eq!(phase, crate::render_thread::RendererPhase::NotStarted);
++    assert!(
++        start.elapsed() < std::time::Duration::from_secs(2),
++        "an unmapped window must not hold the caller for the GPU timeout"
++    );
++}
++
++#[test]
++fn a_mapped_window_waits_for_the_renderer_past_the_map_timeout() {
++    let state = std::sync::Arc::new(crate::render_thread::ImageRenderState::default());
++    state.mark_primary_window_mapped();
++    let ready = std::sync::Arc::clone(&state);
++    let marker = std::thread::spawn(move || {
++        std::thread::sleep(std::time::Duration::from_millis(200));
++        ready.mark_renderer_ready();
++    });
++    let phase = state.wait_until_renderer_ready_once_mapped(
++        std::time::Duration::from_millis(50),
++        std::time::Duration::from_secs(5),
++    );
++    marker.join().unwrap();
++    assert_eq!(phase, crate::render_thread::RendererPhase::Ready);
++}
 diff --git a/crates/neomacs-gui-tests/tests/neomacsclient_frames.rs b/crates/neomacs-gui-tests/tests/neomacsclient_frames.rs
-index a696480862..4cfa3baafb 100644
+index a696480862..bb453e7074 100644
 --- a/crates/neomacs-gui-tests/tests/neomacsclient_frames.rs
 +++ b/crates/neomacs-gui-tests/tests/neomacsclient_frames.rs
 @@ -6,6 +6,8 @@ use neomacs_test_env::{CanonicalEnvironment, CanonicalPin, CanonicalProfile, Pin
@@ -318,7 +474,7 @@ index a696480862..4cfa3baafb 100644
              .args(["-Q", "--fg-daemon=gui-client-test"])
              .env("NEOMACS_LOG_FILE", artifacts.join("daemon.log"))
              .stdin(Stdio::null())
-@@ -1514,3 +1539,180 @@ fn daemon_invalid_wayland_descriptor_does_not_use_an_owned_wayland_name() {
+@@ -1514,3 +1539,251 @@ fn daemon_invalid_wayland_descriptor_does_not_use_an_owned_wayland_name() {
          Some(name),
      );
  }
@@ -499,8 +655,79 @@ index a696480862..4cfa3baafb 100644
 +        fixture.artifacts.display()
 +    );
 +}
++
++#[test]
++// Prerequisites: fresh-built editor/client, Weston and Vulkan.
++//
++// EWM sends a new frame's first configure only after Lisp has placed the
++// frame, and Lisp places it from the filter of EWM's event pipe. A frame-size
++// request made right after make-frame used to wait up to 5s for the renderer,
++// which cannot start until the compositor configures the window, so the two
++// waited on each other until the timeout. Here weston is stopped once the
++// connection is open and a process filter resumes it, which is the same
++// dependency: the window can be configured only after Lisp runs a filter.
++fn late_wayland_frame_does_not_wait_for_a_compositor_that_waits_for_lisp() {
++    const NAME: &str = "wayland-placed";
++    let artifacts = identity_artifacts("late-wayland-placed");
++    let isolation = neomacs_test_env::TestScratchDir::bounded("gui-late-placed-").unwrap();
++    let no_display = DisplaySession::current_desktop();
++    let mut fixture = Fixture::spawn(
++        &no_display,
++        isolation.path(),
++        artifacts.clone(),
++        vec![("WAYLAND_DISPLAY".to_owned(), NAME.to_owned())],
++        DisplaySelection::FromEnvironment,
++        None,
++        &[],
++    );
++    fixture.wait_for_socket();
++    let weston = DisplayHarness::for_backend(GuiBackend::LinuxWayland)
++        .start_session(artifacts.join("wayland"))
++        .expect("start owned Wayland display");
++    let weston_pid = weston.pid().expect("owned weston process");
++    let (_, weston_socket) = named_wayland_environment(&weston);
++    std::os::unix::fs::symlink(&weston_socket, fixture.runtime.join(NAME))
++        .expect("publish the compositor at the daemon's WAYLAND_DISPLAY");
++    assert_eq!(
++        fixture.evaluate(&format!(
++            "(progn (setenv \"WAYLAND_DISPLAY\" \"{NAME}\") \
++               (and (x-open-connection \"{NAME}\") t) t)"
++        )),
++        "t"
++    );
++
++    // From here the compositor configures nothing until a filter resumes it.
++    let stop = |signal| {
++        // SAFETY: kill(2) on the owned weston child's pid has no memory effects.
++        unsafe { libc::kill(weston_pid as libc::pid_t, signal) }
++    };
++    assert_eq!(stop(libc::SIGSTOP), 0, "stop weston");
++    let placed = fixture.evaluate(&format!(
++        "(progn (make-process :name \"placement\" :noquery t \
++                              :command '(\"printf\" \"placed\") \
++                              :filter (lambda (_process _output) \
++                                        (signal-process {weston_pid} 'SIGCONT))) \
++           (let ((start (float-time))) \
++             (setq placed-frame (make-frame '((visibility . t) \
++                                              (window-system . neo)))) \
++             (set-frame-size placed-frame 80 24) \
++             (- (float-time) start)))"
++    ));
++    // Whatever happened, leave weston running for the session's teardown.
++    stop(libc::SIGCONT);
++    let seconds: f64 = placed.parse().expect("elapsed seconds");
++    assert!(
++        seconds < 2.0,
++        "make-frame and set-frame-size took {seconds}s while the compositor waited \
++         for Lisp; artifacts: {}",
++        fixture.artifacts.display()
++    );
++    fixture.wait_for("the placed frame to become visible", |fixture| {
++        fixture.evaluate(FIND_VISIBLE_GUI) == "t"
++    });
++}
 diff --git a/crates/neomacs-infra/src/display.rs b/crates/neomacs-infra/src/display.rs
-index f20362468d..1b2f55f5e6 100644
+index f20362468d..c7d87b8e6e 100644
 --- a/crates/neomacs-infra/src/display.rs
 +++ b/crates/neomacs-infra/src/display.rs
 @@ -76,6 +76,10 @@ pub enum WaylandOutput {
@@ -514,7 +741,19 @@ index f20362468d..1b2f55f5e6 100644
  }
  
  #[derive(Debug)]
-@@ -286,6 +290,9 @@ pub fn start_weston_with_desktop(
+@@ -96,6 +100,11 @@ impl DisplaySession {
+         &self.env
+     }
+ 
++    /// The compositor's process id, when this session owns one.
++    pub fn pid(&self) -> Option<u32> {
++        self.child.as_ref().map(Child::id)
++    }
++
+     /// The degenerate session: no owned process and no environment, for
+     /// scenarios that run on the machine's current desktop (macOS, Windows)
+     /// rather than a harness-owned display.
+@@ -286,6 +295,9 @@ pub fn start_weston_with_desktop(
          WestonDesktop::DefaultPattern => {
              command.arg("--no-config");
          }
@@ -524,7 +763,7 @@ index f20362468d..1b2f55f5e6 100644
      }
      command
          .arg("--backend=headless")
-@@ -414,6 +421,9 @@ impl WestonBenchSession {
+@@ -414,6 +426,9 @@ impl WestonBenchSession {
              WestonDesktop::DefaultPattern => {
                  command.arg("--no-config");
              }
@@ -535,7 +774,7 @@ index f20362468d..1b2f55f5e6 100644
          let child = command
              .arg("--backend=headless")
 diff --git a/crates/neomacs/src/main.rs b/crates/neomacs/src/main.rs
-index e7389bb173..726f0c44d1 100644
+index e7389bb173..406a7e10d1 100644
 --- a/crates/neomacs/src/main.rs
 +++ b/crates/neomacs/src/main.rs
 @@ -163,8 +163,9 @@ use neomacs_display_runtime::thread_comm::VideoSessionCommand;
@@ -594,7 +833,32 @@ index e7389bb173..726f0c44d1 100644
          if let Some(display) = display
              && display != identity.terminal_name()
          {
-@@ -4922,18 +4945,28 @@ fn load_neomacs_gui_term_layer(evaluator: &mut Context) {
+@@ -2411,10 +2434,22 @@ impl DisplayHost for PrimaryWindowDisplayHost {
+         {
+             return;
+         }
+-        let _ = self
++        // A window the compositor has not mapped within GNU's default
++        // `pgtk-wait-for-event-timeout` counts as unmapped, and the resize that
++        // asked stays queued for the renderer; see
++        // `wait_until_renderer_ready_once_mapped`.
++        let phase = self
+             .image_catalog
+             .render_state()
+-            .wait_until_renderer_ready(std::time::Duration::from_secs(5));
++            .wait_until_renderer_ready_once_mapped(
++                std::time::Duration::from_millis(100),
++                std::time::Duration::from_secs(5),
++            );
++        if phase == neomacs_display_runtime::render_thread::RendererPhase::NotStarted {
++            tracing::info!(
++                "renderer not ready (window unmapped or GPU still starting); frame-size request stays queued"
++            );
++        }
+     }
+ 
+     fn remove_gui_child_frame(
+@@ -4922,18 +4957,28 @@ fn load_neomacs_gui_term_layer(evaluator: &mut Context) {
  
  /// Run native dispatch on its owning thread, join the evaluator on shutdown,
  /// and preserve daemon re-exec semantics when Lisp requests a restart.
@@ -635,7 +899,7 @@ index e7389bb173..726f0c44d1 100644
      let render_waker = GuiEventLoopWaker::new(event_loop.create_proxy());
      let image_decoder = neomacs_display_runtime::render_thread::ImageDecoder::new();
      let image_decode_client = image_decoder.client();
-@@ -4954,16 +4987,52 @@ fn run_gui_main_thread(
+@@ -4954,16 +4999,52 @@ fn run_gui_main_thread(
                  )))
          {
              tracing::error!(%error, "failed to queue initial font rendering preferences");
@@ -692,7 +956,7 @@ index e7389bb173..726f0c44d1 100644
      #[cfg(feature = "neo-term")]
      let shared_terminals = new_shared_terminals();
  
-@@ -5239,33 +5308,299 @@ fn maybe_report_jit_stats(evaluator: &Context) {
+@@ -5239,33 +5320,299 @@ fn maybe_report_jit_stats(evaluator: &Context) {
  #[cfg(not(feature = "jit"))]
  fn maybe_report_jit_stats(_evaluator: &Context) {}
  
@@ -1015,7 +1279,7 @@ index e7389bb173..726f0c44d1 100644
      // GNU's `x_term_init'/`pgtk_term_init' create an output_x_window/output_pgtk
      // terminal and name it after the display connection (":0", "wayland-0", …),
      // not "initial_terminal". Both halves matter: Elisp that keys off
-@@ -5297,35 +5632,58 @@ fn run_gui_evaluator_worker(
+@@ -5297,35 +5644,58 @@ fn run_gui_evaluator_worker(
      if startup.daemon.is_none() {
          evaluator.set_variable("baud-rate", Value::fixnum(19200));
      }
@@ -1084,7 +1348,7 @@ index e7389bb173..726f0c44d1 100644
      evaluator.set_display_host(Box::new(PrimaryWindowDisplayHost {
          resources,
          system_fonts: bootstrap_display.font_defaults.system_fonts(),
-@@ -5339,7 +5697,9 @@ fn run_gui_evaluator_worker(
+@@ -5339,7 +5709,9 @@ fn run_gui_evaluator_worker(
          gui_startup: Some(GuiStartupParameters {
              display: bootstrap_display.clone(),
              preferred_font,
@@ -1095,7 +1359,7 @@ index e7389bb173..726f0c44d1 100644
              primary_frame: Arc::clone(&primary_frame),
              pending_request: None,
              pending_position: None,
-@@ -5357,7 +5717,7 @@ fn run_gui_evaluator_worker(
+@@ -5357,7 +5729,7 @@ fn run_gui_evaluator_worker(
          image_catalog: Rc::new(AsyncImageCatalog::new(
              emacs_comms.cmd_tx.clone(),
              Some(render_waker.clone()),
@@ -1104,7 +1368,7 @@ index e7389bb173..726f0c44d1 100644
              Some(image_redisplay_waker),
              image_decode_client,
          )),
-@@ -5369,15 +5729,32 @@ fn run_gui_evaluator_worker(
+@@ -5369,15 +5741,32 @@ fn run_gui_evaluator_worker(
          frame_opacity: Arc::clone(&emacs_comms.frame_opacity),
          requested_frame_shader: Mutex::new(None),
          #[cfg(feature = "neo-term")]
@@ -1140,7 +1404,7 @@ index e7389bb173..726f0c44d1 100644
      let mut font_changes = font_observer.take_changes();
      #[cfg(target_os = "linux")]
      let mut font_render_changes = font_observer.take_raster_changes();
-@@ -5385,10 +5762,8 @@ fn run_gui_evaluator_worker(
+@@ -5385,10 +5774,8 @@ fn run_gui_evaluator_worker(
      let mut font_render_changes: crossbeam_channel::Receiver<
          neomacs_display_protocol::DesktopFontRenderOptions,
      > = crossbeam_channel::never();
@@ -1153,7 +1417,7 @@ index e7389bb173..726f0c44d1 100644
      std::thread::Builder::new()
          .name("input-bridge".to_string())
          .spawn(move || {
-@@ -5487,9 +5862,7 @@ fn run_gui_evaluator_worker(
+@@ -5487,9 +5874,7 @@ fn run_gui_evaluator_worker(
                                          },
                                      ..
                                  },
@@ -1164,7 +1428,7 @@ index e7389bb173..726f0c44d1 100644
                              _ => {
                                  trailing = Some(next);
                                  break;
-@@ -5510,25 +5883,41 @@ fn run_gui_evaluator_worker(
+@@ -5510,25 +5895,41 @@ fn run_gui_evaluator_worker(
              }
          })
          .expect("Failed to spawn input bridge thread");
@@ -1217,7 +1481,7 @@ index e7389bb173..726f0c44d1 100644
      evaluator.scroll_preview_fn = Some(Box::new(move |eval, frame, window, inputs| {
          let intent = frame_layout::resolved_scroll_preview(eval, frame, window, inputs);
          if let Some(intent) = intent
-@@ -5537,13 +5926,12 @@ fn run_gui_evaluator_worker(
+@@ -5537,13 +5938,12 @@ fn run_gui_evaluator_worker(
                      neomacs_display_runtime::thread_comm::WindowCommand::ScrollPreview(intent),
                  ))
                  .is_ok()
@@ -1234,7 +1498,7 @@ index e7389bb173..726f0c44d1 100644
      let display_thread = std::thread::current().id();
      evaluator.install_frontend_redisplay(move |eval: &mut Context| {
          // A secondary TTY selected on another owner's thread has the same
-@@ -5557,33 +5945,129 @@ fn run_gui_evaluator_worker(
+@@ -5557,33 +5957,129 @@ fn run_gui_evaluator_worker(
              return neovm_core::emacs_core::eval::RedisplayOutcome::Busy;
          }
          frame_layout::frontend_redisplay_outcome(eval, |eval| {
@@ -1385,7 +1649,7 @@ index e7389bb173..726f0c44d1 100644
      // Lisp's frame-initialize will create the first GUI frame. Publishing the
      // startup terminal as a GUI scene would expose the same premature frame.
  
-@@ -6265,11 +6749,16 @@ pub unsafe fn run(mode: RuntimeMode) {
+@@ -6265,11 +6761,16 @@ pub unsafe fn run(mode: RuntimeMode) {
  
      // Prepare the unbounded native publication owner before the reader can
      // acquire input. The Context retains it until activation at the original step.
@@ -1402,7 +1666,7 @@ index e7389bb173..726f0c44d1 100644
          let input_publisher = PrimaryInputPublisher::new(
              input.clone(),
              Arc::clone(&primary_window_size),
-@@ -6349,6 +6838,30 @@ pub unsafe fn run(mode: RuntimeMode) {
+@@ -6349,6 +6850,30 @@ pub unsafe fn run(mode: RuntimeMode) {
          )
      };
  
