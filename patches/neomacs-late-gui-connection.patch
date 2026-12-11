@@ -1332,3 +1332,39 @@ index 1ac9a05c71..1d83dd8bb0 100644
  pub trait DisplayHost {
      /// Concrete host identity for the closed numeric Rows authority check.
      ///
+diff --git a/lisp/startup.el b/lisp/startup.el
+index 0a3c108497..be341e375e 100644
+--- a/lisp/startup.el
++++ b/lisp/startup.el
+@@ -2884,6 +2884,31 @@ nil default-directory" name)
+                            (funcall (cdr tem) argi))
+                        (funcall (cdr tem) argi)))
+ 
++                    ;; `-init-directory' belongs to `command-line', which
++                    ;; consumes it and truncates `command-line-args' before
++                    ;; this runs. It can still arrive here — measured on a
++                    ;; daemon whose `command-line-args' came through
++                    ;; untruncated with `command-line-processed' still nil —
++                    ;; and this pass has no clause for it, so it fell to the
++                    ;; catch-all and raised "Unknown option". A top-level
++                    ;; signal is fatal to a daemon, so a valid option cost the
++                    ;; whole session.
++                    ;;
++                    ;; Accepting it here is correct on its own terms and
++                    ;; idempotent: when the first pass did run, the directory
++                    ;; is already set and this only consumes the argument.
++                    ((member argi '("-init-directory"))
++                     (setq user-emacs-directory
++                           (or argval (pop command-line-args-left))
++                           user-emacs-directory
++                           (if (stringp user-emacs-directory)
++                               (file-name-as-directory
++                                (expand-file-name
++                                 user-emacs-directory
++                                 command-line-default-directory))
++                             user-emacs-directory)
++                           argval nil))
++
+                     ((equal argi "-no-splash")
+                      (setq inhibit-startup-screen t))
+ 
