@@ -106,7 +106,7 @@ index 772c39d46d..6659bc5fa8 100644
      let identity = event_loop
          .display_identity(resolver, system_name)
 diff --git a/crates/neomacs/src/main.rs b/crates/neomacs/src/main.rs
-index 40d1475352..d094766145 100644
+index 40d1475352..b9e87f1e6b 100644
 --- a/crates/neomacs/src/main.rs
 +++ b/crates/neomacs/src/main.rs
 @@ -163,8 +163,9 @@ use neomacs_display_runtime::thread_comm::VideoSessionCommand;
@@ -131,7 +131,50 @@ index 40d1475352..d094766145 100644
  
  use neovm_core::buffer::{BufferId, EmacsBytePos, EmacsByteRange, LispCharPos1};
  use neovm_core::emacs_core::Value;
-@@ -1581,6 +1585,13 @@ static NEXT_OPENING_GUI_FRAME_CLAIM: std::sync::atomic::AtomicU64 =
+@@ -709,6 +713,42 @@ fn parse_startup_options(args: impl IntoIterator<Item = String>) -> Result<Start
+             ArgMatch::Bare => unreachable!(),
+         }
+ 
++        // -init-directory / --init-directory DIR.
++        //
++        // Consumed here and forwarded as the SHORT name, because that is the
++        // only spelling Lisp's `command-line' dispatches on -- in GNU too
++        // (startup.el:1420, `(member argi '("-init-directory"))'). GNU's
++        // `main' normalizes the long form before Lisp sees it; without that
++        // step the long name reaches the dispatcher, which refuses it:
++        //
++        //   top-level SIGNALED: (error ("Unknown option ‘--init-directory’"))
++        //
++        // That signal is fatal to a daemon. `command_loop_top_level_1' shuts
++        // down on any top-level signal while `daemon.initialized' is false,
++        // so `emacs --fg-daemon ... --init-directory DIR' -- the invocation
++        // EWM's launcher uses -- died before it could host anything, and the
++        // session with it. The option was in standard_args[] (so the sorter
++        // knew it takes a value) but no argmatch ever consumed it.
++        match argmatch(
++            &parsed,
++            &mut idx,
++            "-init-directory",
++            Some("--init-directory"),
++            "--init-directory".len(),
++            true,
++        ) {
++            ArgMatch::Value(dir) => {
++                forwarded_args.push("-init-directory".to_string());
++                forwarded_args.push(dir);
++                continue;
++            }
++            ArgMatch::MissingValue => {
++                return Err("neomacs: option `-init-directory' requires an argument".to_string());
++            }
++            ArgMatch::NoMatch => {}
++            ArgMatch::Bare => unreachable!(),
++        }
++
+         // -nw / --no-window-system / --no-windows
+         // (GNU emacs.c:1696-1697; the -nw row in standard_args[] declares
+         // both long aliases with minlen 6.)
+@@ -1581,6 +1621,13 @@ static NEXT_OPENING_GUI_FRAME_CLAIM: std::sync::atomic::AtomicU64 =
  struct GuiStartupParameters {
      display: BootstrapDisplayConfig,
      preferred_font: Option<String>,
@@ -145,7 +188,7 @@ index 40d1475352..d094766145 100644
      publisher: startup_frame::InitialWindowPublisher,
      primary_frame: Arc<Mutex<Option<FrameId>>>,
      pending_request: Option<GuiFrameHostRequest>,
-@@ -4902,18 +4913,28 @@ fn load_neomacs_gui_term_layer(evaluator: &mut Context) {
+@@ -4902,18 +4949,28 @@ fn load_neomacs_gui_term_layer(evaluator: &mut Context) {
  
  /// Run native dispatch on its owning thread, join the evaluator on shutdown,
  /// and preserve daemon re-exec semantics when Lisp requests a restart.
@@ -186,7 +229,7 @@ index 40d1475352..d094766145 100644
      let render_waker = GuiEventLoopWaker::new(event_loop.create_proxy());
      let image_decoder = neomacs_display_runtime::render_thread::ImageDecoder::new();
      let image_decode_client = image_decoder.client();
-@@ -4934,16 +4955,52 @@ fn run_gui_main_thread(
+@@ -4934,16 +4991,52 @@ fn run_gui_main_thread(
                  )))
          {
              tracing::error!(%error, "failed to queue initial font rendering preferences");
@@ -243,7 +286,7 @@ index 40d1475352..d094766145 100644
      #[cfg(feature = "neo-term")]
      let shared_terminals = new_shared_terminals();
  
-@@ -5221,31 +5278,252 @@ fn maybe_report_jit_stats(_evaluator: &Context) {}
+@@ -5221,31 +5314,252 @@ fn maybe_report_jit_stats(_evaluator: &Context) {}
  
  /// Own the Lisp context for the graphical connection's lifetime. Daemons keep
  /// their initial terminal state until a client requests a graphical frame.
@@ -517,7 +560,7 @@ index 40d1475352..d094766145 100644
      // GNU's `x_term_init'/`pgtk_term_init' create an output_x_window/output_pgtk
      // terminal and name it after the display connection (":0", "wayland-0", …),
      // not "initial_terminal". Both halves matter: Elisp that keys off
-@@ -5277,28 +5555,36 @@ fn run_gui_evaluator_worker(
+@@ -5277,28 +5591,36 @@ fn run_gui_evaluator_worker(
      if startup.daemon.is_none() {
          evaluator.set_variable("baud-rate", Value::fixnum(19200));
      }
@@ -562,7 +605,7 @@ index 40d1475352..d094766145 100644
      let mut input_publisher = InputPublisher::new(
          input.clone(),
          InputRoute::gui(Arc::clone(&primary_frame)),
-@@ -5306,6 +5592,8 @@ fn run_gui_evaluator_worker(
+@@ -5306,6 +5628,8 @@ fn run_gui_evaluator_worker(
          evaluator.quit_requested.clone(),
      );
      let image_redisplay_waker = RedisplayWaker::new(input.clone());
@@ -571,7 +614,7 @@ index 40d1475352..d094766145 100644
      evaluator.set_display_host(Box::new(PrimaryWindowDisplayHost {
          resources,
          system_fonts: bootstrap_display.font_defaults.system_fonts(),
-@@ -5319,7 +5607,8 @@ fn run_gui_evaluator_worker(
+@@ -5319,7 +5643,8 @@ fn run_gui_evaluator_worker(
          gui_startup: Some(GuiStartupParameters {
              display: bootstrap_display.clone(),
              preferred_font,
@@ -581,7 +624,7 @@ index 40d1475352..d094766145 100644
              primary_frame: Arc::clone(&primary_frame),
              pending_request: None,
              pending_position: None,
-@@ -5337,7 +5626,7 @@ fn run_gui_evaluator_worker(
+@@ -5337,7 +5662,7 @@ fn run_gui_evaluator_worker(
          image_catalog: Rc::new(AsyncImageCatalog::new(
              emacs_comms.cmd_tx.clone(),
              Some(render_waker.clone()),
@@ -590,7 +633,7 @@ index 40d1475352..d094766145 100644
              Some(image_redisplay_waker),
              image_decode_client,
          )),
-@@ -5349,15 +5638,30 @@ fn run_gui_evaluator_worker(
+@@ -5349,15 +5674,30 @@ fn run_gui_evaluator_worker(
          frame_opacity: Arc::clone(&emacs_comms.frame_opacity),
          requested_frame_shader: Mutex::new(None),
          #[cfg(feature = "neo-term")]
@@ -624,7 +667,7 @@ index 40d1475352..d094766145 100644
      let mut font_changes = font_observer.take_changes();
      #[cfg(target_os = "linux")]
      let mut font_render_changes = font_observer.take_raster_changes();
-@@ -5365,13 +5669,14 @@ fn run_gui_evaluator_worker(
+@@ -5365,13 +5705,14 @@ fn run_gui_evaluator_worker(
      let mut font_render_changes: crossbeam_channel::Receiver<
          neomacs_display_protocol::DesktopFontRenderOptions,
      > = crossbeam_channel::never();
@@ -643,7 +686,7 @@ index 40d1475352..d094766145 100644
              let mut pending_font_render_options = None;
              loop {
                  // Both transport queues are bounded. Keep draining native
-@@ -5467,9 +5772,7 @@ fn run_gui_evaluator_worker(
+@@ -5467,9 +5808,7 @@ fn run_gui_evaluator_worker(
                                          },
                                      ..
                                  },
@@ -654,7 +697,7 @@ index 40d1475352..d094766145 100644
                              _ => {
                                  trailing = Some(next);
                                  break;
-@@ -5490,6 +5793,60 @@ fn run_gui_evaluator_worker(
+@@ -5490,6 +5829,60 @@ fn run_gui_evaluator_worker(
              }
          })
          .expect("Failed to spawn input bridge thread");
@@ -715,7 +758,7 @@ index 40d1475352..d094766145 100644
  
      evaluator.init_input_system();
      evaluator.set_tty_frame_host_factory(Box::new(secondary_tty::SecondaryTtyFactory::new(
-@@ -5579,10 +5936,8 @@ fn run_gui_evaluator_worker(
+@@ -5579,10 +5972,8 @@ fn run_gui_evaluator_worker(
      tracing::info!("Entering GNU command loop on GUI evaluator worker...");
      mark_jit_command_loop_entry();
      let exit_status = neovm_core::emacs_core::keyboard::recursive_edit(&mut evaluator);
@@ -728,7 +771,7 @@ index 40d1475352..d094766145 100644
      if exit_status.is_ok() {
          tracing::info!("Command loop exited normally");
      } else {
-@@ -6214,14 +6569,23 @@ pub unsafe fn run(mode: RuntimeMode) {
+@@ -6214,14 +6605,23 @@ pub unsafe fn run(mode: RuntimeMode) {
              tty_popup_force_full_redraw.clone(),
          )));
      }
@@ -753,7 +796,7 @@ index 40d1475352..d094766145 100644
          let input_publisher = PrimaryInputPublisher::new(
              input.clone(),
              Arc::clone(&primary_window_size),
-@@ -6301,6 +6665,28 @@ pub unsafe fn run(mode: RuntimeMode) {
+@@ -6301,6 +6701,28 @@ pub unsafe fn run(mode: RuntimeMode) {
          )
      };
  
@@ -838,6 +881,81 @@ index 5cc995c8f0..de7739fd8c 100644
  }
  
  #[derive(Debug, strum::Display)]
+diff --git a/crates/neomacs/src/tests/main_test.rs b/crates/neomacs/src/tests/main_test.rs
+index 1018ea916c..4230dce22e 100644
+--- a/crates/neomacs/src/tests/main_test.rs
++++ b/crates/neomacs/src/tests/main_test.rs
+@@ -2909,6 +2909,70 @@ fn parse_startup_options_accepts_dump_file_override() {
+     );
+ }
+ 
++/// `--init-directory DIR` must reach Lisp as the SHORT name.
++///
++/// Lisp's `command-line` dispatches only on `-init-directory` — in GNU too
++/// (startup.el:1420) — because GNU's `main` normalizes the long form before
++/// Lisp sees it. Forwarding the long name reaches that dispatcher, which
++/// refuses it, and a top-level signal is fatal to a daemon:
++/// `command_loop_top_level_1` shuts down on any signal while
++/// `daemon.initialized` is false.
++#[test]
++fn parse_startup_options_forwards_init_directory_as_the_short_name() {
++    let startup = parse_startup_options([
++        "neomacs".to_string(),
++        "--fg-daemon".to_string(),
++        "--init-directory".to_string(),
++        "/tmp/initdir".to_string(),
++    ])
++    .expect("startup options should parse");
++
++    assert!(
++        startup
++            .forwarded_args
++            .iter()
++            .any(|a| a == "-init-directory"),
++        "the short name is what Lisp dispatches on: {:?}",
++        startup.forwarded_args
++    );
++    assert!(
++        !startup
++            .forwarded_args
++            .iter()
++            .any(|a| a == "--init-directory"),
++        "the long name must not reach Lisp: {:?}",
++        startup.forwarded_args
++    );
++    assert!(
++        startup.forwarded_args.iter().any(|a| a == "/tmp/initdir"),
++        "the directory travels with it: {:?}",
++        startup.forwarded_args
++    );
++}
++
++#[test]
++fn parse_startup_options_forwards_init_directory_inline_value_form() {
++    let startup = parse_startup_options([
++        "neomacs".to_string(),
++        "--init-directory=/tmp/initdir".to_string(),
++    ])
++    .expect("startup options should parse");
++
++    assert!(
++        startup
++            .forwarded_args
++            .iter()
++            .any(|a| a == "-init-directory"),
++        "the inline form normalizes the same way: {:?}",
++        startup.forwarded_args
++    );
++    assert!(
++        startup.forwarded_args.iter().any(|a| a == "/tmp/initdir"),
++        "and its value is split out: {:?}",
++        startup.forwarded_args
++    );
++}
++
+ #[test]
+ fn parse_startup_options_consumes_chdir_flag_and_changes_cwd() {
+     // GNU emacs.c:1538-1561 — `--chdir DIR` calls chdir(DIR) before
 diff --git a/crates/neovm-display/src/emacs_core/display/display/mod.rs b/crates/neovm-display/src/emacs_core/display/display/mod.rs
 index e136feca69..0aca185bb4 100644
 --- a/crates/neovm-display/src/emacs_core/display/display/mod.rs
