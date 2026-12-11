@@ -304,16 +304,7 @@ in
           # 2026-12-10: two failed attempts left nothing to read.
           _ewm_log_dir="$HOME/.local/state/ewm"
           mkdir -p "$_ewm_log_dir"
-          # TEMPORARY, 2026-12-11: raise the render runtime to debug.
-          #
-          # The render loop's frame_stats snapshot is a tracing::debug!, so at
-          # the default `info` it is invisible — and that snapshot is the only
-          # place that reports redraw_requests, redraw_events and the demand
-          # reasons. Without it there is no way to tell a loop that is idle from
-          # one that is redrawing and being ignored. Scoped to the one crate so
-          # the rest of the log stays readable. Remove once the picture comes up.
           env LIBSEAT_BACKEND=logind XKB_DEFAULT_OPTIONS=ctrl:nocaps \
-            RUST_LOG="neomacs_display_runtime=debug,neomacs=info" \
             NEOMACS_LOG_FILE="$_ewm_log_dir/neomacs.log" \
             /run/current-system/sw/bin/ewm-launch >"$_ewm_log_dir/session.log" 2>&1 &
           _ewm_launcher=$!

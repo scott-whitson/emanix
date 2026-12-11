@@ -95,6 +95,15 @@ own threads. `(ewm--window-system)` returns `neo` **after** the connection and
 signals before it, because `load_neomacs_gui_term_layer` is what provides
 `neomacs` and a daemon reaches it only when it opens a graphical connection.
 
+The headless run above cannot show a picture, because EWM's headless backend
+does not render. On hardware, three more faults sat behind it, and the series
+fixes all three. A top-level signal from `-init-directory` killed the daemon. A
+connection was reopened on every frame request, so EWM rebuilt its output once a
+second. The late connection never installed the redisplay that sends frames to
+the render thread, so the window stayed gray with a live pointer
+(`scene_commits=0`). Verified 2026-12-11 on rafik: EWM boots to a drawn,
+working Neomacs frame from a cold start.
+
 Before that series, the combination is still refused by the assertion in
 `home/emacs-daemon.nix`: without it a host would start a compositor that cannot
 draw its editor. The failure mode is a desktop that comes up and shows nothing,
