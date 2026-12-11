@@ -956,6 +956,40 @@ index 1018ea916c..4230dce22e 100644
  #[test]
  fn parse_startup_options_consumes_chdir_flag_and_changes_cwd() {
      // GNU emacs.c:1538-1561 — `--chdir DIR` calls chdir(DIR) before
+diff --git a/crates/neovm-core/src/emacs_core/commands/keyboard/command_loop.rs b/crates/neovm-core/src/emacs_core/commands/keyboard/command_loop.rs
+index 3781e1e6f2..56d4146410 100644
+--- a/crates/neovm-core/src/emacs_core/commands/keyboard/command_loop.rs
++++ b/crates/neovm-core/src/emacs_core/commands/keyboard/command_loop.rs
+@@ -370,7 +370,28 @@ impl CommandLoopHost for Context {
+             }
+             Err(FlowKind::Signal(sig)) => {
+                 let rendered = crate::emacs_core::print::format_signal_data_with_eval(self, &sig);
+-                tracing::warn!("command_loop_top_level_1: top-level SIGNALED: {}", rendered);
++                // Carry the argument state with the signal. A top-level signal
++                // is fatal to a daemon, so this is usually the last thing a
++                // failing session says — and "Unknown option '-init-directory'"
++                // is not enough to act on: it says the dispatcher did not
++                // recognize an option it is supposed to handle, and the arg
++                // list is what distinguishes a bad spelling from an arg that
++                // arrived twice, or from one the dispatcher never saw.
++                tracing::warn!(
++                    "command_loop_top_level_1: top-level SIGNALED: {} command-line-args={} command-line-args-left={} command-line-processed={}",
++                    rendered,
++                    format_startup_value(
++                        self.builtin_var_value_by_name("command-line-args").as_ref()
++                    ),
++                    format_startup_value(
++                        self.builtin_var_value_by_name("command-line-args-left")
++                            .as_ref()
++                    ),
++                    format_startup_value(
++                        self.builtin_var_value_by_name("command-line-processed")
++                            .as_ref()
++                    ),
++                );
+                 if self
+                     .with_local_display_host(|_ctx, host| {
+                         host.fail_pending_gui_startup(rendered.clone())
 diff --git a/crates/neovm-display/src/emacs_core/display/display/mod.rs b/crates/neovm-display/src/emacs_core/display/display/mod.rs
 index e136feca69..0aca185bb4 100644
 --- a/crates/neovm-display/src/emacs_core/display/display/mod.rs
