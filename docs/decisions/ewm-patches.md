@@ -1,11 +1,10 @@
 # The EWM patches
 
-`modules/ewm.nix` applies three patches to `ewm-core`'s own source, inside the
-derivation that builds it, and one to the elisp package beside it. One is an
-upstream bug; two carry the headless backend emanix develops its own EWM
-integration against; the fourth teaches EWM that Neomacs is a window system it
-can manage. Each has its own exit condition, and each is dropped the moment
-that condition is met.
+`modules/ewm.nix` applies one patch to `ewm-core`'s own source, inside the
+derivation that builds it, and one to the elisp package beside it. The first is
+an upstream bug. The second teaches EWM that Neomacs is a window system it can
+manage. Each has its own exit condition, and each is dropped the moment that
+condition is met.
 
 ## 1. `patches/ewm-keysym-hex.patch` — a key name reported only by number
 
@@ -24,55 +23,7 @@ an XF86 prefix and a lossy-name table — but never parses hex.
 
 **Exit condition.** Upstream gains a hex parse in `resolve_keysym_from_name`.
 
-## 2. `patches/ewm-headless-backend.patch` — `ewm-start` without a VT
-
-`run_drm` cannot start without libseat, DRM master and a free VT, so the only way
-to bring the compositor up was to take a VT over — which makes the module handoff
-untestable on a machine whose session is already using one. That is every
-workstation emanix runs.
-
-`headless_host::run_headless` is `run_drm`'s startup path minus the hardware:
-same event loop, Wayland socket, `WAYLAND_DISPLAY` injection,
-`Event::Environment`, `Event::Ready` and run loop; no libseat session, DRM nodes
-or libinput; `Backend::Headless` in place of `Backend::Drm`, plus one virtual
-output so the Lisp side receives `output_detected` and creates a frame. Selected
-with `EWM_BACKEND=headless`.
-
-**What it bought, measured 2026-12-09 on rafik.** The compositor comes up as a
-thread inside Neomacs with no VT, no DRM master and nothing on the screen. It
-creates its socket, adds `HEADLESS-1` at 1920x1080, reports ready, and accepts
-clients: `wayland-info` enumerated `xdg_wm_base`, `wl_seat` (seat0, pointer and
-keyboard), `zwlr_layer_shell_v1`, `zxdg_output_manager_v1` and the rest. EWM's
-Lisp API is live underneath it — `(ewm-get-active-outputs)` returns
-`("HEADLESS-1")` — and Neomacs's own render thread then connected as a client
-(`comm=neomacs`). Every phase-2 question that used to need a spare VT can now be
-asked on the machine you are sitting at.
-
-**Ceiling, and it is the reason patch 2 is not the last word.**
-`HeadlessBackend::render` transitions the output straight to `Idle` and returns
-`Submitted`; it never touches the client's buffers, and `post_render` for
-headless is `// No post-render work for headless`. So a Vulkan client never has
-its `wl_buffer`s released, its swapchain starves, and wgpu reports
-`get_physical_device_surface_capabilities: ERROR_SURFACE_LOST_KHR` before
-falling back to llvmpipe. This backend proves the handoff, not the picture.
-
-**Exit condition.** Upstream gains a backend selection, or a headless backend
-that presents.
-
-## 3. `patches/ewm-socket-name.patch` — a socket name not derived from the VT
-
-The socket name was always `format!("wayland-ewm{}", vt_suffix())`. A backend
-that is not on a VT picks whatever `vt_suffix()` returns and collides with a live
-session's socket — `Compositor error: Requested socket name is already in use` —
-with no way to ask for a different one. `EWM_SOCKET_NAME` overrides it.
-
-Patch 2 exposed this and cannot be used without it; the two are separable only in
-that this one is a plain fix and would go upstream on its own.
-
-**Exit condition.** Upstream accepts a socket-name override, or patch 2's backend
-stops deriving a name from the VT.
-
-## 4. `patches/ewm-managed-window-systems.patch` — Neomacs as a managed window system
+## 2. `patches/ewm-managed-window-systems.patch` — Neomacs as a managed window system
 
 EWM binds frames to outputs only for the window systems it knows:
 `ewm--managed-window-systems` is `(pgtk pwayl)`. A Neomacs frame reports `neo`
@@ -93,6 +44,23 @@ can host.
 ran `ewm-start-module`, the compositor came up headless inside it, and
 `(x-open-connection "wayland")` returned `OPEN-OK`. `(ewm--window-system)`
 returned `neo` and `(featurep 'neomacs)` was `t`.
+
+## Retired: `patches/ewm-headless-backend.patch` and `patches/ewm-socket-name.patch`
+
+The headless backend let `ewm-start` run without a VT, DRM master or libinput,
+selected with `EWM_BACKEND=headless`. It proved the Neomacs module handoff on a
+workstation whose session already held a VT. The socket-name patch added
+`EWM_SOCKET_NAME`, because the headless backend's VT-derived socket name collided
+with the live session's.
+
+**Retired 2026-12-11, when EWM moved to `e14a293`.** Upstream `969c25e
+fix(compositor): name the socket wayland-N` takes the first free `wayland-N`, so
+a second instance no longer collides and the socket-name patch has nothing left
+to do. The headless patch no longer applied to that revision, and nothing in the
+shipped configuration used it. It proved the handoff but never the picture: its
+`render` never released a client's buffers. Neomacs's own weston-headless
+acceptance test now covers the late connection, and it checks that frames are
+presented, which this backend could not.
 
 ## Retired: `patches/ewm-intercept-type.patch`
 

@@ -28,9 +28,8 @@ let
   # second Emacs into the closure and the elisp would no longer be built by the
   # Emacs that loads it.
   #
-  # THREE PATCHES. One is an upstream bug (the keysym); two carry the headless
-  # backend emanix develops its own EWM integration against. See
-  # docs/decisions/ewm-patches.md for each mechanism and exit condition.
+  # ONE PATCH to ewm-core: an upstream bug (the keysym). See
+  # docs/decisions/ewm-patches.md for its mechanism and exit condition.
   #
   # Applied to ewm-core's own source inside its derivation, not to a copy of the
   # tree as a step before importing it: `pkgs.applyPatches` returns a
@@ -70,15 +69,13 @@ let
       ewm: upstream's nix/default.nix no longer lists ewm-core in
       packageRequires, and modules/ewm.nix patches ewm-core's source. Point
       this at whatever replaced it: until then NO patch is applied, the
-      media/dictation keys stay broken, and the headless backend is absent.
+      media/dictation keys stay broken.
     '')
     ewmPkgUnpatched.packageRequires;
 
   ewmCorePatched = ewmCore.overrideAttrs (old: {
     patches = (old.patches or [ ]) ++ [
       ../patches/ewm-keysym-hex.patch
-      ../patches/ewm-headless-backend.patch
-      ../patches/ewm-socket-name.patch
     ];
     # Every patch is written the way a maintainer generates one -- `git diff`
     # from the repository root, so a/compositor/src/module.rs. ewm-core's

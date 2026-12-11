@@ -76,7 +76,8 @@ process, and the editor's frame is a client of its own compositor.
 
 Verified 2026-12-10 on rafik, against Neomacs built from
 `patches/neomacs-late-gui-connection.patch` and EWM built from
-`patches/ewm-headless-backend.patch` and `patches/ewm-socket-name.patch`:
+`patches/ewm-headless-backend.patch` and `patches/ewm-socket-name.patch` (both
+retired on 2026-12-11; see `ewm-patches.md`):
 
 1. A Neomacs daemon starts with `WAYLAND_DISPLAY` naming a socket that does not
    exist yet.
@@ -96,13 +97,31 @@ signals before it, because `load_neomacs_gui_term_layer` is what provides
 `neomacs` and a daemon reaches it only when it opens a graphical connection.
 
 The headless run above cannot show a picture, because EWM's headless backend
-does not render. On hardware, three more faults sat behind it, and the series
-fixes all three. A top-level signal from `-init-directory` killed the daemon. A
-connection was reopened on every frame request, so EWM rebuilt its output once a
-second. The late connection never installed the redisplay that sends frames to
-the render thread, so the window stayed gray with a live pointer
-(`scene_commits=0`). Verified 2026-12-11 on rafik: EWM boots to a drawn,
-working Neomacs frame from a cold start.
+does not render. On hardware, more faults sat behind it:
+
+- The late install re-ran startup-only session setup, which reset
+  `command-line-args` while the `--eval` that starts EWM was still running.
+  `command-line-1` then read `-init-directory` a second time, and the resulting
+  "Unknown option" signal killed the daemon.
+- The late connection never installed the redisplay that sends frames to the
+  render thread, so the window stayed gray with a live pointer
+  (`scene_commits=0`).
+- EWM from `46963be` picks a frame's size at its first configure and sends no
+  later one. Neomacs suppressed that creation size while a resize from Lisp was
+  queued, so the first frame kept its requested 672x663 inside a 1920x1200
+  window. That suppression is upstream Neomacs code, and the fix applies to any
+  compositor that dictates the size.
+- One earlier build reopened the connection about once a second. That has not
+  recurred since the session reset was removed, and the daemon now logs
+  "opening a late graphical connection" once per open, so a recurrence would be
+  visible.
+
+The series is rebased onto upstream `f6ab49e3` and carries a weston-headless
+acceptance test for the late connection and one for the dictated size. Verified
+2026-12-11 on rafik with EWM `e14a293`: a cold boot reaches a full-size, working
+Neomacs frame on each output. One late open is logged. The first frame appears
+about 5 seconds late, because EWM now waits for Lisp to place a frame before
+configuring it, while Lisp waits up to 5 seconds for the renderer.
 
 Before that series, the combination is still refused by the assertion in
 `home/emacs-daemon.nix`: without it a host would start a compositor that cannot
