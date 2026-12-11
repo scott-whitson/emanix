@@ -106,7 +106,7 @@ index 772c39d46d..6659bc5fa8 100644
      let identity = event_loop
          .display_identity(resolver, system_name)
 diff --git a/crates/neomacs/src/main.rs b/crates/neomacs/src/main.rs
-index 40d1475352..b9e87f1e6b 100644
+index 40d1475352..75f86f15fd 100644
 --- a/crates/neomacs/src/main.rs
 +++ b/crates/neomacs/src/main.rs
 @@ -163,8 +163,9 @@ use neomacs_display_runtime::thread_comm::VideoSessionCommand;
@@ -286,7 +286,7 @@ index 40d1475352..b9e87f1e6b 100644
      #[cfg(feature = "neo-term")]
      let shared_terminals = new_shared_terminals();
  
-@@ -5221,31 +5314,252 @@ fn maybe_report_jit_stats(_evaluator: &Context) {}
+@@ -5221,31 +5314,265 @@ fn maybe_report_jit_stats(_evaluator: &Context) {}
  
  /// Own the Lisp context for the graphical connection's lifetime. Daemons keep
  /// their initial terminal state until a client requests a graphical frame.
@@ -396,6 +396,14 @@ index 40d1475352..b9e87f1e6b 100644
 +    /// terminals. The connection reuses it rather than installing another,
 +    /// which would replace the connection the outer command loop reads.
 +    input: neovm_core::host_input::HostInputPublisher,
++    /// What the first successful `open` produced.
++    ///
++    /// A daemon stays `HostRouteTier::NoHost` after it hosts a display, so the
++    /// admission path cannot learn from the route tier that a connection now
++    /// exists. It asks here instead. Without it, every frame opened another
++    /// connection: EWM logged the client arriving and vanishing once a second
++    /// and made a new output each time.
++    established: Option<neomacs_display_protocol::GraphicalDisplayIdentity>,
 +}
 +
 +impl GraphicalConnectionEstablisher for LateGraphicalConnectionEstablisher {
@@ -472,6 +480,7 @@ index 40d1475352..b9e87f1e6b 100644
 +        let terminals = new_shared_terminals();
 +        #[cfg(not(feature = "neo-term"))]
 +        let terminals = ();
++        self.established = Some(identity.clone());
 +        Ok(Some(OpenedGraphicalConnection {
 +            identity,
 +            install: Box::new(move |eval: &mut Context| {
@@ -507,6 +516,10 @@ index 40d1475352..b9e87f1e6b 100644
 -    prime_initial_monitor_snapshot(&shared_monitors);
 -    reset_terminal_host();
 -    reset_terminal_runtime();
++
++    fn established_identity(&self) -> Option<neomacs_display_protocol::GraphicalDisplayIdentity> {
++        self.established.clone()
++    }
 +}
 +
 +/// Whether a GUI host is being installed at startup or onto a running session.
@@ -560,7 +573,7 @@ index 40d1475352..b9e87f1e6b 100644
      // GNU's `x_term_init'/`pgtk_term_init' create an output_x_window/output_pgtk
      // terminal and name it after the display connection (":0", "wayland-0", …),
      // not "initial_terminal". Both halves matter: Elisp that keys off
-@@ -5277,28 +5591,36 @@ fn run_gui_evaluator_worker(
+@@ -5277,28 +5604,36 @@ fn run_gui_evaluator_worker(
      if startup.daemon.is_none() {
          evaluator.set_variable("baud-rate", Value::fixnum(19200));
      }
@@ -605,7 +618,7 @@ index 40d1475352..b9e87f1e6b 100644
      let mut input_publisher = InputPublisher::new(
          input.clone(),
          InputRoute::gui(Arc::clone(&primary_frame)),
-@@ -5306,6 +5628,8 @@ fn run_gui_evaluator_worker(
+@@ -5306,6 +5641,8 @@ fn run_gui_evaluator_worker(
          evaluator.quit_requested.clone(),
      );
      let image_redisplay_waker = RedisplayWaker::new(input.clone());
@@ -614,7 +627,7 @@ index 40d1475352..b9e87f1e6b 100644
      evaluator.set_display_host(Box::new(PrimaryWindowDisplayHost {
          resources,
          system_fonts: bootstrap_display.font_defaults.system_fonts(),
-@@ -5319,7 +5643,8 @@ fn run_gui_evaluator_worker(
+@@ -5319,7 +5656,8 @@ fn run_gui_evaluator_worker(
          gui_startup: Some(GuiStartupParameters {
              display: bootstrap_display.clone(),
              preferred_font,
@@ -624,7 +637,7 @@ index 40d1475352..b9e87f1e6b 100644
              primary_frame: Arc::clone(&primary_frame),
              pending_request: None,
              pending_position: None,
-@@ -5337,7 +5662,7 @@ fn run_gui_evaluator_worker(
+@@ -5337,7 +5675,7 @@ fn run_gui_evaluator_worker(
          image_catalog: Rc::new(AsyncImageCatalog::new(
              emacs_comms.cmd_tx.clone(),
              Some(render_waker.clone()),
@@ -633,7 +646,7 @@ index 40d1475352..b9e87f1e6b 100644
              Some(image_redisplay_waker),
              image_decode_client,
          )),
-@@ -5349,15 +5674,30 @@ fn run_gui_evaluator_worker(
+@@ -5349,15 +5687,30 @@ fn run_gui_evaluator_worker(
          frame_opacity: Arc::clone(&emacs_comms.frame_opacity),
          requested_frame_shader: Mutex::new(None),
          #[cfg(feature = "neo-term")]
@@ -667,7 +680,7 @@ index 40d1475352..b9e87f1e6b 100644
      let mut font_changes = font_observer.take_changes();
      #[cfg(target_os = "linux")]
      let mut font_render_changes = font_observer.take_raster_changes();
-@@ -5365,13 +5705,14 @@ fn run_gui_evaluator_worker(
+@@ -5365,13 +5718,14 @@ fn run_gui_evaluator_worker(
      let mut font_render_changes: crossbeam_channel::Receiver<
          neomacs_display_protocol::DesktopFontRenderOptions,
      > = crossbeam_channel::never();
@@ -686,7 +699,7 @@ index 40d1475352..b9e87f1e6b 100644
              let mut pending_font_render_options = None;
              loop {
                  // Both transport queues are bounded. Keep draining native
-@@ -5467,9 +5808,7 @@ fn run_gui_evaluator_worker(
+@@ -5467,9 +5821,7 @@ fn run_gui_evaluator_worker(
                                          },
                                      ..
                                  },
@@ -697,7 +710,7 @@ index 40d1475352..b9e87f1e6b 100644
                              _ => {
                                  trailing = Some(next);
                                  break;
-@@ -5490,6 +5829,60 @@ fn run_gui_evaluator_worker(
+@@ -5490,6 +5842,60 @@ fn run_gui_evaluator_worker(
              }
          })
          .expect("Failed to spawn input bridge thread");
@@ -758,7 +771,7 @@ index 40d1475352..b9e87f1e6b 100644
  
      evaluator.init_input_system();
      evaluator.set_tty_frame_host_factory(Box::new(secondary_tty::SecondaryTtyFactory::new(
-@@ -5579,10 +5972,8 @@ fn run_gui_evaluator_worker(
+@@ -5579,10 +5985,8 @@ fn run_gui_evaluator_worker(
      tracing::info!("Entering GNU command loop on GUI evaluator worker...");
      mark_jit_command_loop_entry();
      let exit_status = neovm_core::emacs_core::keyboard::recursive_edit(&mut evaluator);
@@ -771,7 +784,7 @@ index 40d1475352..b9e87f1e6b 100644
      if exit_status.is_ok() {
          tracing::info!("Command loop exited normally");
      } else {
-@@ -6214,14 +6605,23 @@ pub unsafe fn run(mode: RuntimeMode) {
+@@ -6214,14 +6618,23 @@ pub unsafe fn run(mode: RuntimeMode) {
              tty_popup_force_full_redraw.clone(),
          )));
      }
@@ -796,7 +809,7 @@ index 40d1475352..b9e87f1e6b 100644
          let input_publisher = PrimaryInputPublisher::new(
              input.clone(),
              Arc::clone(&primary_window_size),
-@@ -6301,6 +6701,28 @@ pub unsafe fn run(mode: RuntimeMode) {
+@@ -6301,6 +6714,29 @@ pub unsafe fn run(mode: RuntimeMode) {
          )
      };
  
@@ -819,6 +832,7 @@ index 40d1475352..b9e87f1e6b 100644
 +            startup: startup.clone(),
 +            interactivity,
 +            input,
++            established: None,
 +        }));
 +    }
 +
@@ -1044,7 +1058,7 @@ index e136feca69..0aca185bb4 100644
          publish_gui_window_identity(eval, backend)?;
      }
 diff --git a/crates/neovm-display/src/emacs_core/display/display/tests/display_test.rs b/crates/neovm-display/src/emacs_core/display/display/tests/display_test.rs
-index 0956a0e5d4..480ac95fef 100644
+index 0956a0e5d4..b38470981b 100644
 --- a/crates/neovm-display/src/emacs_core/display/display/tests/display_test.rs
 +++ b/crates/neovm-display/src/emacs_core/display/display/tests/display_test.rs
 @@ -16,7 +16,10 @@ use crate::emacs_core::terminal::pure::{
@@ -1068,7 +1082,7 @@ index 0956a0e5d4..480ac95fef 100644
      Resources(String),
      RealizeFrame,
      ResizeFrame,
-@@ -1085,6 +1090,60 @@ fn install_x_open_connection_host(
+@@ -1085,6 +1090,68 @@ fn install_x_open_connection_host(
      state
  }
  
@@ -1077,6 +1091,8 @@ index 0956a0e5d4..480ac95fef 100644
 +struct XOpenConnectionEstablisher {
 +    identity: GraphicalDisplayIdentity,
 +    state: Arc<Mutex<XOpenConnectionHostState>>,
++    /// What the first `open` produced, as the real establisher records.
++    established: Option<GraphicalDisplayIdentity>,
 +}
 +
 +impl GraphicalConnectionEstablisher for XOpenConnectionEstablisher {
@@ -1090,6 +1106,7 @@ index 0956a0e5d4..480ac95fef 100644
 +            ));
 +        let install_identity = self.identity.clone();
 +        let identity = self.identity.clone();
++        self.established = Some(identity.clone());
 +        let state = Arc::clone(&self.state);
 +        Ok(Some(OpenedGraphicalConnection {
 +            identity,
@@ -1108,6 +1125,10 @@ index 0956a0e5d4..480ac95fef 100644
 +            }),
 +        }))
 +    }
++
++    fn established_identity(&self) -> Option<GraphicalDisplayIdentity> {
++        self.established.clone()
++    }
 +}
 +
 +/// Install an establisher and no display host, which is what a daemon runs
@@ -1122,6 +1143,7 @@ index 0956a0e5d4..480ac95fef 100644
 +    set_graphical_connection_establisher(Box::new(XOpenConnectionEstablisher {
 +        identity: late,
 +        state: Arc::clone(&state),
++        established: None,
 +    }));
 +    state
 +}
@@ -1129,7 +1151,7 @@ index 0956a0e5d4..480ac95fef 100644
  fn x_open_connection_registry_counts(
      eval: &neovm_eval::emacs_core::eval::Context,
  ) -> (usize, usize) {
-@@ -1465,6 +1524,9 @@ fn x_open_connection_x11_empty_name_is_not_host_default() {
+@@ -1465,6 +1532,9 @@ fn x_open_connection_x11_empty_name_is_not_host_default() {
  // seam, never a native display connection or daemon process startup.
  fn x_open_connection_daemon_test_context() -> Context {
      reset_terminal_thread_locals();
@@ -1139,7 +1161,7 @@ index 0956a0e5d4..480ac95fef 100644
      let mut eval = Context::new(crate::test_utils::unit_runtime());
      eval.configure_daemon(None, None);
      assert!(eval.daemon().is_some());
-@@ -1579,6 +1641,8 @@ fn x_open_connection_daemon_refuses_unavailable_host_without_mutation() {
+@@ -1579,6 +1649,8 @@ fn x_open_connection_daemon_refuses_unavailable_host_without_mutation() {
          assert_eq!(x_open_connection_daemon_terminal_state(&mut eval), before);
          let state = state.lock().unwrap();
          assert_eq!(state.resources, "original resources");
@@ -1148,7 +1170,7 @@ index 0956a0e5d4..480ac95fef 100644
          assert_eq!(
              state.events,
              [XOpenConnectionHostEvent::Admission(Some(":42".to_owned()))]
-@@ -1768,6 +1832,8 @@ fn x_open_connection_daemon_preserves_general_helper_errors() {
+@@ -1768,6 +1840,8 @@ fn x_open_connection_daemon_preserves_general_helper_errors() {
          if let Some(state) = state {
              let state = state.lock().unwrap();
              assert_eq!(state.resources, "original resources");
@@ -1157,7 +1179,7 @@ index 0956a0e5d4..480ac95fef 100644
              assert_eq!(
                  state.events,
                  [XOpenConnectionHostEvent::Admission(Some(":987".to_owned()))]
-@@ -1786,6 +1852,57 @@ fn x_open_connection_daemon_preserves_general_helper_errors() {
+@@ -1786,6 +1860,125 @@ fn x_open_connection_daemon_preserves_general_helper_errors() {
      assert!(state.lock().unwrap().events.is_empty());
  }
  
@@ -1212,9 +1234,103 @@ index 0956a0e5d4..480ac95fef 100644
 +    );
 +}
 +
++/// A frontend whose installation leaves the session unhosted, as a daemon's
++/// does.
++///
++/// `daemon_admits_a_display_that_appears_after_startup` covers the case where
++/// the installation installs a host and the ordinary host path then admits.
++/// A daemon does not always get that far: `host_route_tier` answers `NoHost`
++/// for it whether or not a connection exists, because the tier says whether a
++/// host can route work and opening a connection does not give it one. With
++/// nothing else to consult, every frame asked the establisher again, and each
++/// call opened another Wayland connection. On the EWM host that read as a
++/// client arriving and vanishing once a second, and EWM answered each arrival
++/// by making another output — a grey screen with a live cursor.
++struct UnhostedInstallEstablisher {
++    identity: GraphicalDisplayIdentity,
++    established: Option<GraphicalDisplayIdentity>,
++    opens: Arc<Mutex<usize>>,
++}
++
++impl GraphicalConnectionEstablisher for UnhostedInstallEstablisher {
++    fn open(
++        &mut self,
++        _display: Option<&str>,
++    ) -> Result<Option<OpenedGraphicalConnection>, String> {
++        *self.opens.lock().unwrap() += 1;
++        self.established = Some(self.identity.clone());
++        Ok(Some(OpenedGraphicalConnection {
++            identity: self.identity.clone(),
++            install: Box::new(|_eval: &mut neovm_eval::emacs_core::eval::Context| {}),
++        }))
++    }
++
++    fn established_identity(&self) -> Option<GraphicalDisplayIdentity> {
++        self.established.clone()
++    }
++}
++
++/// A second request must reuse the connection, not open another.
++#[test]
++fn an_unhosted_daemon_reuses_the_connection_it_already_opened() {
++    crate::test_utils::init_test_tracing();
++    let mut eval = x_open_connection_daemon_test_context();
++    let Ok(late) =
++        GraphicalDisplayIdentity::named(GraphicalBackend::Wayland, "wayland-ewm-headless")
++    else {
++        panic!("display name should be valid");
++    };
++    let opens = Arc::new(Mutex::new(0usize));
++    set_graphical_connection_establisher(Box::new(UnhostedInstallEstablisher {
++        identity: late,
++        established: None,
++        opens: Arc::clone(&opens),
++    }));
++
++    let request = || Some(Value::string("wayland-ewm-headless"));
++    for _ in 0..3 {
++        match ensure_daemon_graphical_connection(&mut eval, request()).kinded() {
++            Ok(_) => {}
++            other => panic!("an established connection must stay admissible, got {other:?}"),
++        }
++    }
++
++    assert_eq!(
++        *opens.lock().unwrap(),
++        1,
++        "the connection is opened once; every later frame reuses it"
++    );
++}
++
  #[test]
  fn x_list_fonts_validates_query_arguments_on_x_display() {
      crate::test_utils::init_test_tracing();
+diff --git a/crates/neovm-eval/src/emacs_core/runtime/eval/frame_host.rs b/crates/neovm-eval/src/emacs_core/runtime/eval/frame_host.rs
+index e4bfad2448..ea8701a9f1 100644
+--- a/crates/neovm-eval/src/emacs_core/runtime/eval/frame_host.rs
++++ b/crates/neovm-eval/src/emacs_core/runtime/eval/frame_host.rs
+@@ -912,7 +912,20 @@ impl Context {
+                     Err(reason) => ConnectionAdmission::Refused(reason),
+                 });
+             }
+-            HostRouteTier::NoHost => return Ok(ConnectionAdmission::NoHost),
++            // A daemon has no host even once it hosts a display: the tier
++            // describes whether a host can route work, and opening a
++            // connection does not give it one. So ask the establisher what it
++            // has already opened. Answering `NoHost` unconditionally here made
++            // every frame open another connection, which is what EWM saw as a
++            // client arriving and vanishing once a second.
++            HostRouteTier::NoHost => {
++                return Ok(
++                    match super::protocol::established_graphical_connection_identity() {
++                        Some(identity) => ConnectionAdmission::Admitted(identity),
++                        None => ConnectionAdmission::NoHost,
++                    },
++                );
++            }
+             HostRouteTier::RoutedGreen(_) | HostRouteTier::RoutedParallel(_) => {}
+         }
+         Ok(
 diff --git a/crates/neovm-eval/src/emacs_core/runtime/eval/gc_pacing.rs b/crates/neovm-eval/src/emacs_core/runtime/eval/gc_pacing.rs
 index 35162841de..41ffbbb2c8 100644
 --- a/crates/neovm-eval/src/emacs_core/runtime/eval/gc_pacing.rs
@@ -1261,10 +1377,10 @@ index a427b0bb1c..e5260c620c 100644
  pub use self::protocol::{
      FontOpeningSize, FrameFontSize, TerminalCreateRequest, TerminalDisplayTarget,
 diff --git a/crates/neovm-eval/src/emacs_core/runtime/eval/protocol.rs b/crates/neovm-eval/src/emacs_core/runtime/eval/protocol.rs
-index 1ac9a05c71..1d83dd8bb0 100644
+index 1ac9a05c71..400a3c122d 100644
 --- a/crates/neovm-eval/src/emacs_core/runtime/eval/protocol.rs
 +++ b/crates/neovm-eval/src/emacs_core/runtime/eval/protocol.rs
-@@ -434,6 +434,67 @@ pub struct FontResolveRequest {
+@@ -434,6 +434,88 @@ pub struct FontResolveRequest {
      pub realized_face_epoch: Option<u64>,
  }
  
@@ -1299,6 +1415,27 @@ index 1ac9a05c71..1d83dd8bb0 100644
 +    /// `Ok(None)` keeps the refusal, which is what a frontend that cannot reach
 +    /// a display at all reports.
 +    fn open(&mut self, display: Option<&str>) -> Result<Option<OpenedGraphicalConnection>, String>;
++
++    /// The connection this establisher has already opened, if any.
++    ///
++    /// Needed because a daemon is `HostRouteTier::NoHost` *permanently*: the
++    /// tier describes whether a host can route work, and hosting a display does
++    /// not change it. So `graphical_connection_admission` never answers
++    /// `Admitted` for a daemon, and without this the admission path would call
++    /// [`open`](Self::open) again for every frame — each call opening another
++    /// Wayland connection. EWM saw that as a client arriving and vanishing once
++    /// a second, and answered each arrival by making another output.
++    fn established_identity(&self) -> Option<neomacs_display_protocol::GraphicalDisplayIdentity> {
++        None
++    }
++}
++
++/// The identity of the connection the installed establisher already opened.
++///
++/// `None` when there is no establisher, or it has opened nothing yet.
++pub(crate) fn established_graphical_connection_identity()
++-> Option<neomacs_display_protocol::GraphicalDisplayIdentity> {
++    with_graphical_connection_establisher(|establisher| establisher.established_identity())?
 +}
 +
 +thread_local! {
