@@ -21,20 +21,6 @@
            (kill-buffer b)))
        (delete-file ,var))))
 
-;; The hook hands over the chat buffer's `default-directory', which is
-;; wherever the session started. A session started from $HOME would therefore
-;; force-save every modified buffer under $HOME on every prompt.
-(ert-deftest emanix/ordo-chat-save-project-buffers-refuses-broad-roots ()
-  (emanix/ordo-chat-test--with-file f "a\n"
-    (with-current-buffer (find-file-noselect f)
-      (goto-char (point-max))
-      (insert "edited\n"))
-    (should-not (emanix/ordo-chat--save-project-buffers "/"))
-    (should (emanix/ordo-chat--save-root-too-broad-p
-             (file-name-as-directory (expand-file-name "~"))))
-    (with-current-buffer (find-buffer-visiting f)
-      (should (buffer-modified-p)))))
-
 ;; Scoping matters: a chat buffer's `default-directory' is one project, and
 ;; saving every modified buffer in the session would commit unrelated work.
 ;; The two files must therefore live in genuinely different directories --

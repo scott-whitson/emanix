@@ -16,34 +16,13 @@
 
 ;;; --- save project buffers before each prompt ---
 
-(defun emanix/ordo-chat--save-root-too-broad-p (root)
-  "Return non-nil when ROOT is too broad a scope to force-save.
-
-ROOT is an expanded directory name ending in a slash.  The caller's root
-comes from the chat buffer's `default-directory', which is whatever
-directory the session started in -- possibly $HOME.  Saving under $HOME
-would then commit the org-roam vault and every other unsaved buffer in the
-session, which is not a cost anyone opted into by sending a prompt."
-  (let ((home (file-name-as-directory (expand-file-name "~"))))
-    (or (not (file-directory-p root))
-        ;; ROOT is $HOME itself, or an ancestor of it -- so "/", "/home/" and
-        ;; "~/" are all refused, while "~/projects/emanix/" is not.
-        (string-prefix-p root home))))
-
 (defun emanix/ordo-chat--save-project-buffers (root)
   "Save modified file-visiting buffers under ROOT.  Return the paths saved.
 
 The agent reads from disk, so unsaved buffers are invisible to it; saving
 first is the only way to be asked about the text actually on screen.  The
 cost is real and is why the caller puts it behind a defcustom: it commits
-your unsaved work on every prompt.
-
-Two refusals, both of which would otherwise fire a modal prompt or an error
-INSIDE `ordo-chat-before-send-hook' -- where answering no or signalling
-silently kills the prompt the human just sent:
-
-ROOT too broad (see `emanix/ordo-chat--save-root-too-broad-p') saves
-nothing at all and says so.
+your unsaved work on every prompt, whatever ROOT is.
 
 A buffer that fails `verify-visited-file-modtime' is skipped and named.
 That buffer is dirty with the file changed underneath it, and
@@ -53,28 +32,24 @@ edit and no aborts the prompt.
 
 Every remaining save is individually demoted to a message, so one unwritable
 file cannot take the whole send down with it."
-  (let ((root (file-name-as-directory (expand-file-name root))))
-    (if (emanix/ordo-chat--save-root-too-broad-p root)
-        (progn
-          (message "ordo-chat: not force-saving -- %s is your home or the filesystem root, not a project" root)
-          nil)
-      (let (saved stale)
-        (dolist (buf (buffer-list))
-          (with-current-buffer buf
-            (when (and buffer-file-name
-                       (buffer-modified-p)
-                       (string-prefix-p root (expand-file-name buffer-file-name)))
-              (if (not (verify-visited-file-modtime))
-                  (push buffer-file-name stale)
-                (when (with-demoted-errors "ordo-chat: could not save buffer: %S"
-                        (save-buffer)
-                        t)
-                  (push buffer-file-name saved))))))
-        (when stale
-          (message "ordo-chat: not saving %d buffer(s) whose file changed on disk: %s"
-                   (length stale)
-                   (mapconcat #'file-name-nondirectory (nreverse stale) ", ")))
-        (nreverse saved)))))
+  (let ((root (file-name-as-directory (expand-file-name root)))
+        saved stale)
+    (dolist (buf (buffer-list))
+      (with-current-buffer buf
+        (when (and buffer-file-name
+                   (buffer-modified-p)
+                   (string-prefix-p root (expand-file-name buffer-file-name)))
+          (if (not (verify-visited-file-modtime))
+              (push buffer-file-name stale)
+            (when (with-demoted-errors "ordo-chat: could not save buffer: %S"
+                    (save-buffer)
+                    t)
+              (push buffer-file-name saved))))))
+    (when stale
+      (message "ordo-chat: not saving %d buffer(s) whose file changed on disk: %s"
+               (length stale)
+               (mapconcat #'file-name-nondirectory (nreverse stale) ", ")))
+    (nreverse saved)))
 
 (defcustom emanix/ordo-chat-save-before-prompt t
   "When non-nil, save modified project buffers before each agent prompt.
