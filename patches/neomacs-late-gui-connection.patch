@@ -331,7 +331,7 @@ index e71820d8bb..0437491a0b 100644
 +    assert_eq!(phase, crate::render_thread::RendererPhase::Ready);
 +}
 diff --git a/crates/neomacs-gui-tests/tests/neomacsclient_frames.rs b/crates/neomacs-gui-tests/tests/neomacsclient_frames.rs
-index 93fa1cd7fa..ca9f856759 100644
+index 93fa1cd7fa..bbace78b86 100644
 --- a/crates/neomacs-gui-tests/tests/neomacsclient_frames.rs
 +++ b/crates/neomacs-gui-tests/tests/neomacsclient_frames.rs
 @@ -6,6 +6,8 @@ use neomacs_test_env::{CanonicalEnvironment, CanonicalPin, CanonicalProfile, Pin
@@ -380,7 +380,7 @@ index 93fa1cd7fa..ca9f856759 100644
              .args(["-Q", "--fg-daemon=gui-client-test"])
              .env("NEOMACS_LOG_FILE", artifacts.join("daemon.log"))
              .stdin(Stdio::null())
-@@ -1594,3 +1619,251 @@ fn daemon_frame_publishes_a_configured_size_emacs_does_not_assume() {
+@@ -1594,3 +1619,261 @@ fn daemon_frame_publishes_a_configured_size_emacs_does_not_assume() {
          fixture.artifacts.display()
      );
  }
@@ -487,9 +487,15 @@ index 93fa1cd7fa..ca9f856759 100644
 +    });
 +    // A visible frame alone is not enough: the window is created whether or
 +    // not redisplay publishes to it. Frames must reach the render thread.
-+    fixture.wait_for("a scene committed on the late connection", |_| {
-+        scene_commits(port).is_some_and(|commits| commits > 0)
-+    });
++    //
++    // `scene_commits` answers `None` for a refused connection as well as for a
++    // render thread that has committed nothing, so name both causes rather
++    // than report a diagnostics-port failure as a redisplay failure.
++    fixture.wait_for(
++        "a scene committed on the late connection, or its diagnostics server \
++         unreachable",
++        |_| scene_commits(port).is_some_and(|commits| commits > 0),
++    );
 +    let log = fs::read_to_string(fixture.artifacts.join("daemon.log")).unwrap();
 +    assert_eq!(
 +        log.matches("opening a late graphical connection").count(),
@@ -622,8 +628,12 @@ index 93fa1cd7fa..ca9f856759 100644
 +    // Whatever happened, leave weston running for the session's teardown.
 +    stop(libc::SIGCONT);
 +    let seconds: f64 = placed.parse().expect("elapsed seconds");
++    // 3.5s, not 2s: the regression is 5.15s and a pass is about 1s, so this
++    // still separates them with room for the parallel CI job's load. A tighter
++    // bound would make the row latency-sensitive, which that job's own design
++    // comment says it has none of.
 +    assert!(
-+        seconds < 2.0,
++        seconds < 3.5,
 +        "make-frame and set-frame-size took {seconds}s while the compositor waited \
 +         for Lisp; artifacts: {}",
 +        fixture.artifacts.display()
