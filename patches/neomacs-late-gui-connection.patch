@@ -103,38 +103,10 @@ index c57d738d67..54349c1e89 100644
 +    assert!(!wayland_display_socket_exists("wayland-late", None));
 +}
 diff --git a/crates/neomacs-display-runtime/src/render_thread/bootstrap.rs b/crates/neomacs-display-runtime/src/render_thread/bootstrap.rs
-index 4b5cfc9c9a..45a952d3bd 100644
+index 8de81ac64c..0732267961 100644
 --- a/crates/neomacs-display-runtime/src/render_thread/bootstrap.rs
 +++ b/crates/neomacs-display-runtime/src/render_thread/bootstrap.rs
-@@ -299,7 +299,9 @@ impl RenderApp {
-             // Skip emitting the initial creation size when a queued resize
-             // command for the primary frame is about to run in
-             // `process_commands()`, so that stale creation geometry cannot
--            // prematurely retire the newer pending resize request.
-+            // prematurely retire the newer pending resize request, unless the
-+            // compositor created the window at a size Emacs did not ask for
-+            // (see `InitialWindowSize::publishes_created_size`).
-             let emacs_frame_id = state.render.emacs_frame_id;
-             let has_queued_primary_resize = self.startup_commands.iter().any(|command| {
-                 matches!(
-@@ -312,10 +314,12 @@ impl RenderApp {
-                     RenderCommand::Window(WindowCommand::SetWindowSize { .. })
-                 )
-             });
--            if !has_queued_primary_resize {
--                let (width, height) = native.content_size();
--                let (width, height) =
--                    super::state::emacs_pixels_from_window_size(width, height, native.scale_factor);
-+            let (width, height) = native.content_size();
-+            let (width, height) =
-+                super::state::emacs_pixels_from_window_size(width, height, native.scale_factor);
-+            if self.requested_content_size.is_none_or(|requested| {
-+                requested.publishes_created_size(has_queued_primary_resize, width, height)
-+            }) {
-                 native.note_published_content_size(
-                     emacs_frame_id,
-                     width,
-@@ -699,7 +703,7 @@ pub(crate) fn build_render_event_loop_with_display(
+@@ -715,7 +715,7 @@ pub(crate) fn build_render_event_loop_with_display(
      build_render_event_loop_impl(false, explicit_display).map(super::RenderEventLoop)
  }
  
@@ -144,14 +116,11 @@ index 4b5cfc9c9a..45a952d3bd 100644
      build_render_event_loop_impl(true, None).map(super::RenderEventLoop)
  }
 diff --git a/crates/neomacs-display-runtime/src/render_thread/lifecycle.rs b/crates/neomacs-display-runtime/src/render_thread/lifecycle.rs
-index 551f912ee6..2ce37c875d 100644
+index 24e43cd368..62491860bd 100644
 --- a/crates/neomacs-display-runtime/src/render_thread/lifecycle.rs
 +++ b/crates/neomacs-display-runtime/src/render_thread/lifecycle.rs
-@@ -469,8 +469,12 @@ impl RenderApp {
-                 height,
-                 title
-             );
-+            self.requested_content_size = Some(super::startup::InitialWindowSize { width, height });
+@@ -476,6 +476,9 @@ impl RenderApp {
+                 .get_or_insert(super::startup::RequestedContentSize::new(width, height));
              match event_loop.create_window(attrs) {
                  Ok(window) => {
 +                    // The compositor has configured the window, so a wait for
@@ -161,10 +130,10 @@ index 551f912ee6..2ce37c875d 100644
                      if matches!(visibility, crate::thread_comm::WindowVisibility::Iconified) {
                          window.set_minimized(true);
 diff --git a/crates/neomacs-display-runtime/src/render_thread/mod.rs b/crates/neomacs-display-runtime/src/render_thread/mod.rs
-index abf65ae4df..db610f9383 100644
+index fb93b287e9..29f98ea5c5 100644
 --- a/crates/neomacs-display-runtime/src/render_thread/mod.rs
 +++ b/crates/neomacs-display-runtime/src/render_thread/mod.rs
-@@ -73,7 +73,9 @@ mod x11_monitors;
+@@ -74,7 +74,9 @@ mod x11_monitors;
  pub use crate::window_identity::WindowIdentity;
  #[cfg(feature = "neo-term")]
  pub use bootstrap::run_render_loop_current_thread_with_terminals;
@@ -175,7 +144,7 @@ index abf65ae4df..db610f9383 100644
  pub use bootstrap::{build_render_event_loop, run_render_loop, run_render_loop_current_thread};
  pub(crate) use lifecycle::PopupCommit;
  pub use startup::{
-@@ -168,11 +170,31 @@ pub fn open_gui_connection_host(system_name: &str) -> Result<NativeGuiHost, Stri
+@@ -169,11 +171,31 @@ pub fn open_gui_connection_host(system_name: &str) -> Result<NativeGuiHost, Stri
  pub fn open_gui_connection_host_with_display(
      system_name: &str,
      explicit_display: Option<&crate::display_identity::ExplicitDisplayRequest>,
@@ -209,38 +178,8 @@ index abf65ae4df..db610f9383 100644
      let observation = event_loop.display_observation();
      let identity = event_loop
          .display_identity(resolver, system_name)
-diff --git a/crates/neomacs-display-runtime/src/render_thread/startup.rs b/crates/neomacs-display-runtime/src/render_thread/startup.rs
-index aec2d4321d..ac6021985c 100644
---- a/crates/neomacs-display-runtime/src/render_thread/startup.rs
-+++ b/crates/neomacs-display-runtime/src/render_thread/startup.rs
-@@ -22,6 +22,25 @@ pub struct InitialWindowSize {
- }
- 
- impl InitialWindowSize {
-+    /// Whether the size the native window was created at must be published
-+    /// when the renderer becomes ready.
-+    ///
-+    /// A primary resize already queued normally supersedes it: the creation
-+    /// size is the one Emacs asked for, and publishing it would settle the
-+    /// newer request early. A compositor that picks the size at the first
-+    /// configure (a tiling compositor, a kiosk shell) creates the window at a
-+    /// size Emacs never asked for, and keeps that size when the queued resize
-+    /// arrives, so no later event would tell Emacs. That size is news and is
-+    /// published regardless.
-+    pub(super) fn publishes_created_size(
-+        self,
-+        queued_primary_resize: bool,
-+        created_width: u32,
-+        created_height: u32,
-+    ) -> bool {
-+        !queued_primary_resize || (created_width, created_height) != (self.width, self.height)
-+    }
-+
-     pub(super) fn observe_content(&mut self, width: u32, height: u32) {
-         // A suspended or fully covered surface cannot replace the dimensions
-         // needed to recreate the editor when native surfaces become available.
 diff --git a/crates/neomacs-display-runtime/src/render_thread/state.rs b/crates/neomacs-display-runtime/src/render_thread/state.rs
-index b8d1ad9cf7..112171a198 100644
+index 5f2b884517..ffe4cb851e 100644
 --- a/crates/neomacs-display-runtime/src/render_thread/state.rs
 +++ b/crates/neomacs-display-runtime/src/render_thread/state.rs
 @@ -128,6 +128,9 @@ pub struct ImageRenderState {
@@ -351,47 +290,14 @@ index b8d1ad9cf7..112171a198 100644
          }
      }
  
-@@ -1074,6 +1114,10 @@ pub(super) struct RenderApp {
-     pub(super) startup_input: Option<super::gpu_startup::StartupInputReplay>,
-     /// Last usable editor area for recreating a window during GPU startup.
-     pub(super) pending_content_size: super::startup::InitialWindowSize,
-+    /// The size, in Emacs pixels, the primary native window was last asked to
-+    /// be created at. Emacs assumes it until the renderer publishes another.
-+    /// `None` before the first creation.
-+    pub(super) requested_content_size: Option<super::startup::InitialWindowSize>,
-     pub(super) gpu_startup_cancelled: Arc<std::sync::atomic::AtomicBool>,
-     pub(super) startup_error: Option<String>,
-     pub(super) startup_commands: std::collections::VecDeque<crate::thread_comm::RenderCommand>,
-@@ -1333,6 +1377,7 @@ impl RenderApp {
-             gpu_startup: None,
-             startup_input: None,
-             pending_content_size: super::startup::InitialWindowSize { width, height },
-+            requested_content_size: None,
-             gpu_startup_cancelled: Default::default(),
-             startup_error: None,
-             startup_commands: Default::default(),
 diff --git a/crates/neomacs-display-runtime/src/render_thread/tests/startup_test.rs b/crates/neomacs-display-runtime/src/render_thread/tests/startup_test.rs
-index 4277651205..4a66185fcb 100644
+index e71820d8bb..0437491a0b 100644
 --- a/crates/neomacs-display-runtime/src/render_thread/tests/startup_test.rs
 +++ b/crates/neomacs-display-runtime/src/render_thread/tests/startup_test.rs
-@@ -79,3 +79,49 @@ fn pending_gpu_evaluator_shutdown_finishes_gracefully() {
-         Ok(RenderLoopExit::Finished)
-     ));
+@@ -114,3 +114,35 @@ fn ready_publication_follows_xg_frame_resized() {
+         publish
+     );
  }
-+
-+#[test]
-+fn a_created_size_the_compositor_chose_is_published_over_a_queued_resize() {
-+    let requested = InitialWindowSize {
-+        width: 672,
-+        height: 663,
-+    };
-+    // Nothing queued: the creation size is always published.
-+    assert!(requested.publishes_created_size(false, 672, 663));
-+    // A queued resize supersedes a creation size Emacs asked for.
-+    assert!(!requested.publishes_created_size(true, 672, 663));
-+    // A size the compositor chose is news even with a resize queued.
-+    assert!(requested.publishes_created_size(true, 1920, 1200));
-+}
 +
 +#[test]
 +fn the_renderer_wait_ends_at_the_map_timeout_while_the_window_is_unmapped() {
@@ -425,7 +331,7 @@ index 4277651205..4a66185fcb 100644
 +    assert_eq!(phase, crate::render_thread::RendererPhase::Ready);
 +}
 diff --git a/crates/neomacs-gui-tests/tests/neomacsclient_frames.rs b/crates/neomacs-gui-tests/tests/neomacsclient_frames.rs
-index a696480862..bb453e7074 100644
+index 93fa1cd7fa..ca9f856759 100644
 --- a/crates/neomacs-gui-tests/tests/neomacsclient_frames.rs
 +++ b/crates/neomacs-gui-tests/tests/neomacsclient_frames.rs
 @@ -6,6 +6,8 @@ use neomacs_test_env::{CanonicalEnvironment, CanonicalPin, CanonicalProfile, Pin
@@ -437,7 +343,7 @@ index a696480862..bb453e7074 100644
      os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd},
      os::unix::ffi::{OsStrExt, OsStringExt},
      os::unix::fs::{MetadataExt, PermissionsExt},
-@@ -335,6 +337,28 @@ impl<'a> Fixture<'a> {
+@@ -348,6 +350,28 @@ impl<'a> Fixture<'a> {
          display_environment: Vec<(String, String)>,
          display_selection: DisplaySelection,
          inherited_descriptor: Option<BorrowedFd<'_>>,
@@ -466,7 +372,7 @@ index a696480862..bb453e7074 100644
      ) -> Self {
          let root = neomacs_infra::workspace_root();
          for name in ["home", "tmp", "runtime", "config", "data", "cache"] {
-@@ -374,6 +398,7 @@ impl<'a> Fixture<'a> {
+@@ -387,6 +411,7 @@ impl<'a> Fixture<'a> {
              &root,
          );
          command
@@ -474,8 +380,8 @@ index a696480862..bb453e7074 100644
              .args(["-Q", "--fg-daemon=gui-client-test"])
              .env("NEOMACS_LOG_FILE", artifacts.join("daemon.log"))
              .stdin(Stdio::null())
-@@ -1514,3 +1539,251 @@ fn daemon_invalid_wayland_descriptor_does_not_use_an_owned_wayland_name() {
-         Some(name),
+@@ -1594,3 +1619,251 @@ fn daemon_frame_publishes_a_configured_size_emacs_does_not_assume() {
+         fixture.artifacts.display()
      );
  }
 +
@@ -727,21 +633,10 @@ index a696480862..bb453e7074 100644
 +    });
 +}
 diff --git a/crates/neomacs-infra/src/display.rs b/crates/neomacs-infra/src/display.rs
-index f20362468d..c7d87b8e6e 100644
+index 9237273740..820acf2929 100644
 --- a/crates/neomacs-infra/src/display.rs
 +++ b/crates/neomacs-infra/src/display.rs
-@@ -76,6 +76,10 @@ pub enum WaylandOutput {
- pub enum WestonDesktop {
-     Solid,
-     DefaultPattern,
-+    /// kiosk-shell: every toplevel is fullscreen from its first configure,
-+    /// so the compositor, not the client, picks the window's size. Tiling
-+    /// compositors such as EWM behave this way.
-+    Kiosk,
- }
- 
- #[derive(Debug)]
-@@ -96,6 +100,11 @@ impl DisplaySession {
+@@ -99,6 +99,11 @@ impl DisplaySession {
          &self.env
      }
  
@@ -753,26 +648,6 @@ index f20362468d..c7d87b8e6e 100644
      /// The degenerate session: no owned process and no environment, for
      /// scenarios that run on the machine's current desktop (macOS, Windows)
      /// rather than a harness-owned display.
-@@ -286,6 +295,9 @@ pub fn start_weston_with_desktop(
-         WestonDesktop::DefaultPattern => {
-             command.arg("--no-config");
-         }
-+        WestonDesktop::Kiosk => {
-+            command.arg("--no-config").arg("--shell=kiosk");
-+        }
-     }
-     command
-         .arg("--backend=headless")
-@@ -414,6 +426,9 @@ impl WestonBenchSession {
-             WestonDesktop::DefaultPattern => {
-                 command.arg("--no-config");
-             }
-+            WestonDesktop::Kiosk => {
-+                command.arg("--no-config").arg("--shell=kiosk");
-+            }
-         }
-         let child = command
-             .arg("--backend=headless")
 diff --git a/crates/neomacs/src/main.rs b/crates/neomacs/src/main.rs
 index e7389bb173..406a7e10d1 100644
 --- a/crates/neomacs/src/main.rs
@@ -2111,7 +1986,7 @@ index b5f65e4562..3a80ebe3a5 100644
  
  #[cfg(test)]
 diff --git a/crates/neovm-eval/src/emacs_core/runtime/eval/mod.rs b/crates/neovm-eval/src/emacs_core/runtime/eval/mod.rs
-index f2b3975069..ad404b2f87 100644
+index 21d5b8165f..c5f200ff8a 100644
 --- a/crates/neovm-eval/src/emacs_core/runtime/eval/mod.rs
 +++ b/crates/neovm-eval/src/emacs_core/runtime/eval/mod.rs
 @@ -20,7 +20,9 @@ use self::keymap_lookup::{list_keymap_define, list_keymap_set_parent, make_spars

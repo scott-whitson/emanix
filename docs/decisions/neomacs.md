@@ -109,8 +109,9 @@ does not render. On hardware, more faults sat behind it:
 - EWM from `46963be` picks a frame's size at its first configure and sends no
   later one. Neomacs suppressed that creation size while a resize from Lisp was
   queued, so the first frame kept its requested 672x663 inside a 1920x1200
-  window. That suppression is upstream Neomacs code, and the fix applies to any
-  compositor that dictates the size.
+  window. That suppression is upstream Neomacs code. The creation-size fix
+  merged upstream as PR #984 (2026-12-12), so the series no longer carries it;
+  the weston kiosk test that exercises it stays.
 - Neomacs made a frame-size request on a new frame wait up to 5 seconds for the
   renderer. EWM from `46963be` sends a frame's first configure only after Lisp
   places the frame, so the two waited on each other and the first frame
@@ -122,7 +123,7 @@ does not render. On hardware, more faults sat behind it:
   "opening a late graphical connection" once per open, so a recurrence would be
   visible.
 
-The series is rebased onto upstream `f6ab49e3`. It carries weston-headless tests
+The series is rebased onto upstream `babbdc3adc`. It carries weston-headless tests
 for the late connection, for a size the compositor dictates, and for a
 compositor that configures only after Lisp acts. Verified 2026-12-11 on rafik
 with EWM `e14a293`: a cold boot reaches a full-size, working Neomacs frame on
