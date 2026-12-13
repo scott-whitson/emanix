@@ -94,6 +94,16 @@ in
         client.enable = true;
         startWithUserSession = true;
       };
+
+      # home-manager's services.emacs is `Type=notify`, which GNU's daemon
+      # satisfies by signalling readiness. Neomacs does not, so systemd waits
+      # out its 90s start timeout and then restarts a daemon that was already
+      # serving -- observed on whistle 2026-12-13 as a restart loop with three
+      # daemons running. `--fg-daemon` stays in the foreground, so `simple`
+      # describes it honestly and starts immediately.
+      systemd.user.services = lib.optionalAttrs config.emanix.emacs.neomacs.enable {
+        emacs.Service.Type = lib.mkForce "simple";
+      };
     })
   ];
 }
