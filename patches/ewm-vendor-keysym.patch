@@ -1,0 +1,97 @@
+diff --git a/compositor/src/module.rs b/compositor/src/module.rs
+index 6b036bd..82f8d1c 100644
+--- a/compositor/src/module.rs
++++ b/compositor/src/module.rs
+@@ -1423,6 +1423,25 @@ const EMACS_TO_XKB_NAMES: &[(&str, &str)] = &[
+ fn resolve_keysym_from_name(name: &str) -> xkb::Keysym {
+     let no_symbol: xkb::Keysym = keysyms::KEY_NoSymbol.into();
+ 
++    // Try an explicit hex keysym first: "0xNNNN"/"0XNNNN".
++    //
++    // These are the vendor keysyms (the XF86 0x1008xxxx block) that Emacs
++    // reports by number when it has no name for the key. They cannot arrive
++    // any other way: ewm--event-key-spec sends a non-symbol :key as an
++    // INTEGER, and keysym_from_value reads an integer as a Unicode codepoint
++    // via utf32_to_keysym -- and 0x10081247 is far above Unicode's 0x10FFFF,
++    // so it resolves to NoSymbol no matter how it is spelled. Parsing the
++    // name here is the only place the value survives.
++    //
++    // Done before keysym_from_name rather than after: libxkbcommon is
++    // documented to accept the hex form, but has not been reliable about it
++    // across versions, and this is unambiguous.
++    if let Some(hex) = name.strip_prefix("0x").or_else(|| name.strip_prefix("0X")) {
++        if let Ok(val) = u32::from_str_radix(hex, 16) {
++            return xkb::Keysym::from(val);
++        }
++    }
++
+     // Try the name as-is (case-insensitive)
+     let sym = xkb::keysym_from_name(name, xkb::KEYSYM_CASE_INSENSITIVE);
+     if sym != no_symbol {
+@@ -1480,6 +1499,16 @@ impl KeyName {
+     /// The keysym, `None` when libxkbcommon knows no such name.
+     pub fn keysym(&self) -> Option<xkb::Keysym> {
+         let keysym = match self {
++            // Emacs reports a key it has no name for by number, and the media
++            // and vendor keysyms in the XF86 0x1008xxxx block arrive only that
++            // way -- a ThinkPad's dictation key is 0x10081247. Those values sit
++            // far above Unicode's 0x10FFFF, so reading one as a codepoint
++            // answers NoSymbol and the key cannot be bound at all.
++            //
++            // Above that range the number is already the keysym, which is what
++            // it means on the Emacs side: `event-basic-type` of a key Emacs has
++            // no name for is the keysym itself.
++            KeyName::Code(code) if *code > 0x10FFFF => xkb::Keysym::from(*code),
+             KeyName::Code(code) => xkb::utf32_to_keysym(*code),
+             KeyName::Name(name) => resolve_keysym_from_name(name),
+         };
+@@ -1898,9 +1927,48 @@ fn list_xdg_apps() -> Result<Lisp<Data>> {
+ mod tests {
+     use std::num::NonZeroU64;
+ 
+-    use super::{EventChannel, KeyboardCaptureState};
++    use smithay::input::keyboard::{keysyms, xkb};
++
++    use super::{
++        EventChannel, KeyName, KeyboardCaptureState, intercepted_keys_from_lisp,
++    };
++    use crate::Trigger;
+     use crate::event::Event;
+ 
++    /// Emacs reports a key it has no name for by number, and the XF86 vendor
++    /// block sits far above Unicode. Read as a codepoint the value is NoSymbol,
++    /// so the key cannot be bound at all.
++    #[test]
++    fn an_integer_vendor_keysym_resolves_to_itself() {
++        let dictation = 0x1008_1247u32;
++        assert_eq!(
++            KeyName::Code(dictation).keysym(),
++            Some(xkb::Keysym::from(dictation))
++        );
++    }
++
++    /// A code inside Unicode is still a codepoint, not a raw keysym.
++    #[test]
++    fn an_integer_character_code_is_still_a_codepoint() {
++        assert_eq!(
++            KeyName::Code(u32::from('a')).keysym(),
++            Some(keysyms::KEY_a.into())
++        );
++    }
++
++    /// The wire form, through the entry point the module really uses. The elisp
++    /// sends a key it has no name for as an integer, so this is the path a
++    /// vendor keysym takes -- and a fix that only reached the string form would
++    /// leave this test failing.
++    #[test]
++    fn a_vendor_keysym_arrives_as_an_integer_and_is_intercepted() {
++        let keys = intercepted_keys_from_lisp(
++            "((:key 268964423 :description \"<dictation>\" :dispatch command))",
++        );
++        assert_eq!(keys.len(), 1, "a vendor keysym must not be dropped");
++        assert_eq!(keys[0].trigger, Trigger::Keysym(0x1008_1247));
++    }
++
+     fn focus(n: u64) -> Event {
+         Event::Focus {
+             focus_id: NonZeroU64::new(n).unwrap(),

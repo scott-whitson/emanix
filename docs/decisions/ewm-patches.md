@@ -6,22 +6,32 @@ an upstream bug. The second teaches EWM that Neomacs is a window system it can
 manage. Each has its own exit condition, and each is dropped the moment that
 condition is met.
 
-## 1. `patches/ewm-keysym-hex.patch` — a key name reported only by number
+## 1. `patches/ewm-vendor-keysym.patch` — a key name reported only by number
 
 EWM cannot bind a key Emacs reports only by number: the media/vendor keysyms in
 the XF86 `0x1008xxxx` block, which is how this ThinkPad's dictation key arrives.
 The elisp side cannot work around it.
 
-`ewm--event-key-spec` sends a non-symbol `:key` as an INTEGER, and the
-compositor's `keysym_from_value` reads an integer as a UNICODE CODEPOINT
-(`xkb::utf32_to_keysym`). `0x10081247` is 268964423, far above Unicode's
-`0x10FFFF`, so it resolves to NoSymbol however it is spelled.
+`ewm--event-key-spec` sends a non-symbol `:key` as an INTEGER. `KeyName`
+deserializes an integer as `Code`, and `KeyName::keysym` reads that through
+`xkb::utf32_to_keysym`. `0x10081247` is 268964423, far above Unicode's
+`0x10FFFF`, so it answers NoSymbol and the key is dropped.
 
-Sending it as the string `"0x10081247"` instead reaches
-`resolve_keysym_from_name`, which tries the name as-is, hyphens-as-underscores,
-an XF86 prefix and a lossy-name table — but never parses hex.
+Above `0x10FFFF` the number is already the keysym, which is what it means on
+the Emacs side: `event-basic-type` of a key Emacs has no name for is the
+keysym itself. The patch reads it as one, and leaves anything inside Unicode a
+codepoint.
 
-**Exit condition.** Upstream gains a hex parse in `resolve_keysym_from_name`.
+**The earlier patch fixed the wrong function.** It parsed hex in
+`resolve_keysym_from_name`, which handles the STRING form. A key reported by
+number never reaches it — the integer path is `KeyName::Code` — so the patch
+could not affect the symptom it named. It was also redundant where it sat:
+libxkbcommon already accepts `"0x10081247"`. Measured 2026-12-13: with that
+patch reverted, a test of the string form still passed.
+
+**Exit condition.** Upstream gains a value-above-Unicode case in
+`KeyName::keysym`. PR open at
+https://codeberg.org/ezemtsov/ewm/compare/master...scott-whitson:fix/vendor-keysym-above-unicode
 
 ## 2. `patches/ewm-managed-window-systems.patch` — Neomacs as a managed window system
 
@@ -145,7 +155,7 @@ because that is the derivation whose source contains the file. Check a
 candidate patch the same way:
 
 ```console
-cd <ewm>/compositor && patch -p2 --dry-run < patches/ewm-keysym-hex.patch
+cd <ewm>/compositor && patch -p2 --dry-run < patches/ewm-vendor-keysym.patch
 ```
 
 All three were checked that way against the pinned revision on 2026-12-09.
