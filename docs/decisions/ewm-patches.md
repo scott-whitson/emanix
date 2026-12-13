@@ -33,7 +33,20 @@ patch reverted, a test of the string form still passed.
 `KeyName::keysym`. PR open at
 https://codeberg.org/ezemtsov/ewm/compare/master...scott-whitson:fix/vendor-keysym-above-unicode
 
-## 2. `patches/ewm-managed-window-systems.patch` — Neomacs as a managed window system
+## 2. `patches/ewm-placeholder-output.patch` — an Output built once a second
+
+The fallback frame-callback timer fires every second and hands `send_frame` a
+zero-sized placeholder output, because `send_frame` takes a reference it never
+matches on there. The pass constructed that placeholder itself, so the
+compositor allocated an `Output` per second for the life of the session. Each
+one is logged by smithay as `Creating new Output` and dropped unused; measured
+on a running session, one line per second indefinitely.
+
+The patch keeps the first in a `OnceLock` and reuses it.
+
+**Exit condition.** Upstream builds the placeholder once.
+
+## 3. `patches/ewm-managed-window-systems.patch` — Neomacs as a managed window system
 
 EWM binds frames to outputs only for the window systems it knows:
 `ewm--managed-window-systems` is `(pgtk pwayl)`. A Neomacs frame reports `neo`

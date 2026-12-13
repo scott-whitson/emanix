@@ -76,6 +76,7 @@ let
   ewmCorePatched = ewmCore.overrideAttrs (old: {
     patches = (old.patches or [ ]) ++ [
       ../patches/ewm-vendor-keysym.patch
+      ../patches/ewm-placeholder-output.patch
     ];
     # Every patch is written the way a maintainer generates one -- `git diff`
     # from the repository root, so a/compositor/src/module.rs. ewm-core's
