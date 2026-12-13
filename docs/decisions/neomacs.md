@@ -144,6 +144,14 @@ revision, and following ours would force an expensive source rebuild. `nixpkgs`
 and `home-manager` DO follow, like every other input, so flake.lock gains no
 second node for either.
 
+## The pin is the patch's base
+
+The series is `git diff babbdc3adc..late-gui-connection`, so the pin in
+`flake.lock` must stay at `babbdc3adc` until the series lands upstream. A plain
+`nix flake lock --update-input neomacs` moves the pin past the patch's base and
+the patch stops applying. To move the pin, rebase the series onto the new
+revision and regenerate the patch in the same commit.
+
 ## Exit conditions
 
 - **The Neomacs series lands upstream.** `patches/neomacs-late-gui-connection.patch`
