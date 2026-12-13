@@ -508,9 +508,9 @@ rec {
           slot = builtins.elemAt pair 1;
         in
         # List form, `(role "#rrggbb")`, matching what
-        # emanix-theme--modus-overrides builds from colors.toml. A dotted
-        # pair reads the same through `assq', but two shapes for one
-        # variable is a trap for whoever reads both next.
+          # emanix-theme--modus-overrides builds from colors.toml. A dotted
+          # pair reads the same through `assq', but two shapes for one
+          # variable is a trap for whoever reads both next.
         "  (${role} \"${c.${slot} or (throw "lib/themes.nix: modus role ${role} wants slot ${slot}, absent from this palette")}\")";
     in
     lib.concatStringsSep "\n"

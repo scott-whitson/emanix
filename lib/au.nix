@@ -71,7 +71,8 @@ let
       c = channels hex;
       hi = lib.max c.r (lib.max c.g c.b);
       lo = lib.min c.r (lib.min c.g c.b);
-    in (hi + lo) / 2.0;
+    in
+    (hi + lo) / 2.0;
 
   # ── role resolution ─────────────────────────────────────────────────
   # au exposes the concrete colours under `ramp` (bg-main, red-warmer, ...)
@@ -83,7 +84,8 @@ let
     let
       entries = map (r: { name = r; value = resolve t r; }) roles;
       present = lib.filter (x: x.value != null) entries;
-    in map (x: x // { l = lightness x.value; }) present;
+    in
+    map (x: x // { l = lightness x.value; }) present;
 
   canvas = t: resolve t "bg-main";
 
@@ -276,10 +278,32 @@ let
   # the same properties from the generator side, so a disagreement between
   # the two is itself a signal.
   expectedSlots = [
-    "rosewater" "flamingo" "pink" "mauve" "red" "maroon" "peach"
-    "yellow" "green" "teal" "sky" "sapphire" "blue" "lavender"
-    "text" "subtext1" "subtext0" "overlay2" "overlay1" "overlay0"
-    "surface2" "surface1" "surface0" "base" "mantle" "crust"
+    "rosewater"
+    "flamingo"
+    "pink"
+    "mauve"
+    "red"
+    "maroon"
+    "peach"
+    "yellow"
+    "green"
+    "teal"
+    "sky"
+    "sapphire"
+    "blue"
+    "lavender"
+    "text"
+    "subtext1"
+    "subtext0"
+    "overlay2"
+    "overlay1"
+    "overlay0"
+    "surface2"
+    "surface1"
+    "surface0"
+    "base"
+    "mantle"
+    "crust"
   ];
   checkSlots = name: p:
     let

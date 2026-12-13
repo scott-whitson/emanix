@@ -25,11 +25,11 @@ let
   });
 in
 # `passthru.pkgs` is what EWM's nix/default.nix builds its own elisp through
-# (`emacsPackage.pkgs.trivialBuild`), so a base without it cannot be the EWM
-# host's Emacs at all. The self-reference is deliberate: it is what makes the
-# package set and the binary the same derivation, which is what keeps byte-code
-# compiled against one from being loaded by the other. emacs/pwayl.nix carries
-# the same attribute for the same reason.
+  # (`emacsPackage.pkgs.trivialBuild`), so a base without it cannot be the EWM
+  # host's Emacs at all. The self-reference is deliberate: it is what makes the
+  # package set and the binary the same derivation, which is what keeps byte-code
+  # compiled against one from being loaded by the other. emacs/pwayl.nix carries
+  # the same attribute for the same reason.
 raw.overrideAttrs (old: {
   passthru = (old.passthru or { }) // {
     pkgs = pkgs.emacsPackagesFor raw;
