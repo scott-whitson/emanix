@@ -6,6 +6,17 @@ an upstream bug. The second teaches EWM that Neomacs is a window system it can
 manage. Each has its own exit condition, and each is dropped the moment that
 condition is met.
 
+## The input is the owner's fork
+
+`flake.nix` takes EWM from `codeberg.org/scott-whitson/ewm`, branch
+`nested-backend`, not from upstream. That branch is upstream plus the nested
+backend: EWM runs as a window inside another Wayland compositor when one
+already serves the process, which is the only way a host without a DRM device
+runs it, and the only safe way inside a running desktop. It takes Smithay from
+`github.com/scott-whitson/smithay`, branch `ewm-any-thread`, which can start
+the winit event loop off the main thread. Neither change is being offered
+upstream. The patches below still apply on top of the fork branch.
+
 ## 1. `patches/ewm-vendor-keysym.patch` — a key name reported only by number
 
 EWM cannot bind a key Emacs reports only by number: the media/vendor keysyms in

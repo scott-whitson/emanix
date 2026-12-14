@@ -1,8 +1,25 @@
 diff --git a/crates/neomacs-display-runtime/src/display_identity.rs b/crates/neomacs-display-runtime/src/display_identity.rs
-index 0f89a34319..6875e96e0f 100644
+index 0f89a34319..85a275c719 100644
 --- a/crates/neomacs-display-runtime/src/display_identity.rs
 +++ b/crates/neomacs-display-runtime/src/display_identity.rs
-@@ -317,7 +317,60 @@ pub fn should_open_daemon_gui_host() -> bool {
+@@ -63,6 +63,16 @@ impl LinuxDisplayEnv {
+     pub fn has_x11(&self) -> bool {
+         self.x11_display.is_some()
+     }
++
++    /// The name of the display a connection opened from this environment
++    /// takes: WAYLAND_DISPLAY first, then DISPLAY. That is the order the
++    /// native backend tries them in, and the order `lisp/term/neo-win.el`
++    /// names a daemon's display in.
++    pub fn display_name(&self) -> Option<&str> {
++        self.wayland_display
++            .as_deref()
++            .or(self.x11_display.as_deref())
++    }
+ }
+ 
+ /// Startup backend selection plan derived purely from CLI `-d` and environment.
+@@ -317,7 +327,60 @@ pub fn should_open_daemon_gui_host() -> bool {
              }
              return true;
          }
@@ -65,7 +82,7 @@ index 0f89a34319..6875e96e0f 100644
  }
  
 diff --git a/crates/neomacs-display-runtime/src/display_identity/tests/display_identity_test.rs b/crates/neomacs-display-runtime/src/display_identity/tests/display_identity_test.rs
-index c57d738d67..54349c1e89 100644
+index c57d738d67..a0694b84ad 100644
 --- a/crates/neomacs-display-runtime/src/display_identity/tests/display_identity_test.rs
 +++ b/crates/neomacs-display-runtime/src/display_identity/tests/display_identity_test.rs
 @@ -1,3 +1,5 @@
@@ -74,7 +91,34 @@ index c57d738d67..54349c1e89 100644
  use super::{
      ExplicitDisplayRequest, LinuxDisplayBackend, LinuxDisplayEnv, LinuxEventLoopPlan,
      ResolvedLinuxBackend, classify_explicit_display, is_x11_display_name, plan_linux_event_loop,
-@@ -286,3 +288,27 @@ fn mark_wayland_socket_cloexec_sets_flag_on_open_unix_socket() {
+@@ -140,6 +142,26 @@ fn explicit_wayland_display_forces_wayland_without_x11_fallback() {
+     );
+ }
+ 
++#[test]
++fn environment_display_name_prefers_wayland_then_x11() {
++    let both = LinuxDisplayEnv {
++        wayland_display: Some("wayland-0".to_owned()),
++        wayland_socket: None,
++        x11_display: Some(":0".to_owned()),
++    };
++    assert_eq!(both.display_name(), Some("wayland-0"));
++    let x11_only = LinuxDisplayEnv {
++        x11_display: Some(":0".to_owned()),
++        ..LinuxDisplayEnv::default()
++    };
++    assert_eq!(x11_only.display_name(), Some(":0"));
++    let socket_only = LinuxDisplayEnv {
++        wayland_socket: Some("3".to_owned()),
++        ..LinuxDisplayEnv::default()
++    };
++    assert_eq!(socket_only.display_name(), None);
++}
++
+ #[test]
+ fn auto_mode_prefers_wayland_when_both_displays_are_healthy() {
+     let env = LinuxDisplayEnv {
+@@ -286,3 +308,27 @@ fn mark_wayland_socket_cloexec_sets_flag_on_open_unix_socket() {
      );
      assert!(!super::mark_wayland_socket_cloexec("not-a-fd"));
  }
@@ -328,7 +372,7 @@ index e71820d8bb..0437491a0b 100644
 +    assert_eq!(phase, crate::render_thread::RendererPhase::Ready);
 +}
 diff --git a/crates/neomacs-gui-tests/tests/neomacsclient_frames.rs b/crates/neomacs-gui-tests/tests/neomacsclient_frames.rs
-index 4e50b96893..d12ec9e227 100644
+index 4e50b96893..8abdc880fd 100644
 --- a/crates/neomacs-gui-tests/tests/neomacsclient_frames.rs
 +++ b/crates/neomacs-gui-tests/tests/neomacsclient_frames.rs
 @@ -6,6 +6,8 @@ use neomacs_test_env::{CanonicalEnvironment, CanonicalPin, CanonicalProfile, Pin
@@ -377,7 +421,7 @@ index 4e50b96893..d12ec9e227 100644
              .args(["-Q", "--fg-daemon=gui-client-test"])
              .env("NEOMACS_LOG_FILE", artifacts.join("daemon.log"))
              .stdin(Stdio::null())
-@@ -1600,3 +1625,261 @@ fn daemon_frame_publishes_a_configured_size_emacs_does_not_assume() {
+@@ -1600,3 +1625,470 @@ fn daemon_frame_publishes_a_configured_size_emacs_does_not_assume() {
          fixture.artifacts.display()
      );
  }
@@ -639,6 +683,215 @@ index 4e50b96893..d12ec9e227 100644
 +        fixture.evaluate(FIND_VISIBLE_GUI) == "t"
 +    });
 +}
++
++#[test]
++// Prerequisites: fresh-built editor/client, Weston and Vulkan.
++//
++// A GNU daemon's initial frame stays on `initial_terminal`: `x_term_init`
++// creates a separate terminal for the display, so deleting the last graphical
++// frame leaves the initial frame with no window system and both terminals
++// live. A connection opened after startup must not take over the initial
++// frame's terminal.
++fn late_connection_leaves_the_initial_frame_on_its_own_terminal() {
++    const NAME: &str = "wayland-initial";
++    let artifacts = identity_artifacts("late-wayland-initial-terminal");
++    let isolation = neomacs_test_env::TestScratchDir::bounded("gui-late-initial-").unwrap();
++    let no_display = DisplaySession::current_desktop();
++    let mut fixture = Fixture::spawn(
++        &no_display,
++        isolation.path(),
++        artifacts.clone(),
++        vec![("WAYLAND_DISPLAY".to_owned(), NAME.to_owned())],
++        DisplaySelection::FromEnvironment,
++        None,
++        &[],
++    );
++    fixture.wait_for_socket();
++    fixture.assert_boot_identity();
++    assert_eq!(
++        fixture.evaluate(
++            "(progn (setq neomacsclient-test-initial-frame (selected-frame)) \
++                    (list (length (terminal-list)) \
++                          (terminal-name (frame-terminal neomacsclient-test-initial-frame))))"
++        ),
++        "(1 \"initial_terminal\")"
++    );
++    let weston = DisplayHarness::for_backend(GuiBackend::LinuxWayland)
++        .start_session(artifacts.join("wayland"))
++        .expect("start owned Wayland display");
++    let (_, weston_socket) = named_wayland_environment(&weston);
++    std::os::unix::fs::symlink(&weston_socket, fixture.runtime.join(NAME))
++        .expect("publish the compositor at the daemon's WAYLAND_DISPLAY");
++
++    assert_eq!(
++        fixture.evaluate(
++            "(progn (setq neomacsclient-test-frame \
++                      (make-frame '((visibility . t) (window-system . neo)))) t)"
++        ),
++        "t"
++    );
++    fixture.wait_for("visible late GUI frame", |fixture| {
++        fixture.evaluate(FIND_VISIBLE_GUI) == "t"
++    });
++    assert_eq!(
++        fixture.evaluate(
++            "(list (length (terminal-list)) \
++                   (terminal-name (frame-terminal neomacsclient-test-initial-frame)) \
++                   (eq (frame-terminal neomacsclient-test-initial-frame) \
++                       (frame-terminal neomacsclient-test-frame)))"
++        ),
++        "(2 \"initial_terminal\" nil)",
++        "the late connection must open a terminal of its own; artifacts: {}",
++        fixture.artifacts.display()
++    );
++
++    fixture.evaluate("(delete-frame neomacsclient-test-frame t)");
++    fixture.wait_for("late GUI frame deletion", |fixture| {
++        fixture.evaluate("(length (frame-list))") == "1"
++    });
++    assert_eq!(
++        fixture.evaluate(
++            "(list (window-system neomacsclient-test-initial-frame) \
++                   (length (terminal-list)) \
++                   (eq (selected-frame) neomacsclient-test-initial-frame) \
++                   (terminal-name (frame-terminal neomacsclient-test-initial-frame)))"
++        ),
++        "(nil 2 t \"initial_terminal\")",
++        "deleting the last late GUI frame must leave the initial frame on its own \
++         terminal; artifacts: {}",
++        fixture.artifacts.display()
++    );
++}
++
++/// Count the clients connected to a Wayland socket by its path. The kernel
++/// lists every connection the compositor accepted under the path its listening
++/// socket is bound to, in state 03 (connected); the listener itself is 01.
++fn wayland_path_clients(socket: &str) -> usize {
++    fs::read_to_string("/proc/net/unix")
++        .expect("read the kernel's Unix socket table")
++        .lines()
++        .skip(1)
++        .filter(|line| {
++            let fields: Vec<_> = line.split_whitespace().collect();
++            fields.len() == 8 && fields[5] == "03" && fields[7] == socket
++        })
++        .count()
++}
++
++/// Start a daemon whose WAYLAND_DISPLAY names a compositor that is already
++/// running, as under WSLg or with EWM nested in a host compositor.
++fn daemon_on_a_live_wayland_display<'a>(
++    display: &'a DisplaySession,
++    isolation: &Path,
++    artifacts: neomacs_test_env::TestScratchDir,
++) -> (Fixture<'a>, String) {
++    let (environment, name) = named_wayland_environment(display);
++    let mut fixture = Fixture::with_display_environment(
++        display,
++        isolation,
++        artifacts,
++        environment,
++        DisplaySelection::FromEnvironment,
++        None,
++    );
++    fixture.wait_for_socket();
++    (fixture, name)
++}
++
++#[test]
++// Prerequisites: fresh-built editor/client, Weston and Vulkan.
++//
++// GNU Emacs daemons open no display until a frame asks for one
++// (`src/emacs.c` initializes only the initial terminal under `daemon`). A
++// daemon that connected at startup would hold the process's one winit event
++// loop on the inherited display and refuse every other name, including the
++// display of a compositor hosted in the same process (EWM nested in the
++// session's compositor).
++fn daemon_with_a_live_wayland_display_connects_only_when_a_frame_is_requested() {
++    let artifacts = identity_artifacts("live-wayland-deferred");
++    let isolation = neomacs_test_env::TestScratchDir::bounded("gui-live-deferred-").unwrap();
++    let display = DisplayHarness::for_backend(GuiBackend::LinuxWayland)
++        .start_session(artifacts.join("wayland"))
++        .expect("start owned Wayland display");
++    let (mut fixture, name) =
++        daemon_on_a_live_wayland_display(&display, isolation.path(), artifacts.clone());
++    fixture.assert_boot_identity();
++    assert_eq!(fixture.evaluate("(+ 20 22)"), "42");
++    assert_eq!(
++        wayland_path_clients(&name),
++        0,
++        "the daemon connected to {name} before any frame asked for it; artifacts: {}",
++        fixture.artifacts.display()
++    );
++
++    fixture.create_direct_first_frame();
++    fixture.assert_graphical_identity(&name, None, "live-wayland-deferred");
++    assert!(
++        wayland_path_clients(&name) > 0,
++        "the first frame must connect to {name}; artifacts: {}",
++        fixture.artifacts.display()
++    );
++    let log = fs::read_to_string(fixture.artifacts.join("daemon.log")).unwrap();
++    assert_eq!(
++        log.matches("opening a late graphical connection").count(),
++        1,
++        "the first frame opens the connection; artifacts: {}",
++        fixture.artifacts.display()
++    );
++}
++
++#[test]
++// Prerequisites: fresh-built editor/client, Weston and Vulkan.
++//
++// A daemon opens the display its environment names. A request for another
++// name must be refused before the connection is opened, because a process has
++// one winit event loop: opening the environment's display for a request that
++// named another would answer the wrong request and spend the only connection.
++fn daemon_refuses_a_display_its_environment_does_not_name_without_spending_the_connection() {
++    let artifacts = identity_artifacts("live-wayland-other-name");
++    let isolation = neomacs_test_env::TestScratchDir::bounded("gui-live-other-name-").unwrap();
++    let display = DisplayHarness::for_backend(GuiBackend::LinuxWayland)
++        .start_session(artifacts.join("wayland"))
++        .expect("start owned Wayland display");
++    let (mut fixture, name) =
++        daemon_on_a_live_wayland_display(&display, isolation.path(), artifacts.clone());
++    fixture.assert_boot_identity();
++    let before = fixture.evaluate("(length (frame-list))");
++    let refusal = fixture.evaluate(
++        r#"(condition-case err
++               (progn (make-frame-on-display "neomacs-unnamed-display"
++                                             '((window-system . neo)))
++                      'unexpected-frame)
++             (error (error-message-string err)))"#,
++    );
++    assert!(
++        refusal.starts_with("\"Display neomacs-unnamed-display can’t be opened"),
++        "a display the environment does not name must be refused, got {refusal}; artifacts: {}",
++        fixture.artifacts.display()
++    );
++    assert_eq!(fixture.evaluate("(length (frame-list))"), before);
++    assert_eq!(
++        wayland_path_clients(&name),
++        0,
++        "the refused request connected to {name}; artifacts: {}",
++        fixture.artifacts.display()
++    );
++    fixture.assert_boot_identity();
++
++    assert_eq!(
++        fixture.evaluate(&format!(
++            "(progn (setq neomacsclient-test-frame \
++                      (make-frame-on-display {} '((window-system . neo)))) t)",
++            serde_json::to_string(&name).unwrap()
++        )),
++        "t"
++    );
++    fixture.wait_for(
++        "visible GUI frame on the environment's display",
++        |fixture| fixture.evaluate(FIND_VISIBLE_GUI) == "t",
++    );
++    fixture.assert_graphical_identity(&name, Some(&name), "live-wayland-named");
++}
 diff --git a/crates/neomacs-infra/src/display.rs b/crates/neomacs-infra/src/display.rs
 index eaf8a2bfbf..7198918a96 100644
 --- a/crates/neomacs-infra/src/display.rs
@@ -656,7 +909,7 @@ index eaf8a2bfbf..7198918a96 100644
      /// scenarios that run on the machine's current desktop (macOS, Windows)
      /// rather than a harness-owned display.
 diff --git a/crates/neomacs/src/main.rs b/crates/neomacs/src/main.rs
-index 8c0517ba60..e082e15281 100644
+index 8c0517ba60..fe8e3b27c6 100644
 --- a/crates/neomacs/src/main.rs
 +++ b/crates/neomacs/src/main.rs
 @@ -164,8 +164,9 @@ use neomacs_display_runtime::thread_comm::VideoSessionCommand;
@@ -838,7 +1091,7 @@ index 8c0517ba60..e082e15281 100644
      #[cfg(feature = "neo-term")]
      let shared_terminals = new_shared_terminals();
  
-@@ -5277,33 +5358,299 @@ fn maybe_report_jit_stats(evaluator: &Context) {
+@@ -5277,33 +5358,311 @@ fn maybe_report_jit_stats(evaluator: &Context) {
  #[cfg(not(feature = "jit"))]
  fn maybe_report_jit_stats(_evaluator: &Context) {}
  
@@ -960,11 +1213,23 @@ index 8c0517ba60..e082e15281 100644
 +    /// The connection opens on the display the process environment names, as
 +    /// the startup path's does. `display` does not pick one: winit reads
 +    /// WAYLAND_DISPLAY and DISPLAY, and the environment cannot be changed
-+    /// safely once threads are running.
-+    fn open(
-+        &mut self,
-+        _display: Option<&str>,
-+    ) -> Result<Option<OpenedGraphicalConnection>, String> {
++    /// safely once threads are running. A request that names another display
++    /// is refused before anything is opened: a process has one winit event
++    /// loop, so opening the environment's display for it would answer the
++    /// wrong request and leave no connection for the right one.
++    fn open(&mut self, display: Option<&str>) -> Result<Option<OpenedGraphicalConnection>, String> {
++        // The real environment, not Lisp's `process-environment`: it is what
++        // winit opens, and a compositor hosted in this process publishes its
++        // display there.
++        let environment = neomacs_display_runtime::display_identity::LinuxDisplayEnv::capture();
++        if let Some(display) = display
++            && let Some(named) = environment.display_name()
++            && display != named
++        {
++            return Err(format!(
++                "Display {display} can’t be opened: the daemon environment names {named}"
++            ));
++        }
 +        // Ask the startup question again before building the event loop:
 +        // winit allows one per process, so a probe of a compositor that has
 +        // not started yet would cost the daemon every later attempt.
@@ -1161,7 +1426,7 @@ index 8c0517ba60..e082e15281 100644
      // GNU's `x_term_init'/`pgtk_term_init' create an output_x_window/output_pgtk
      // terminal and name it after the display connection (":0", "wayland-0", …),
      // not "initial_terminal". Both halves matter: Elisp that keys off
-@@ -5335,35 +5682,58 @@ fn run_gui_evaluator_worker(
+@@ -5335,35 +5694,58 @@ fn run_gui_evaluator_worker(
      if startup.daemon.is_none() {
          evaluator.set_variable("baud-rate", Value::fixnum(19200));
      }
@@ -1189,9 +1454,9 @@ index 8c0517ba60..e082e15281 100644
 +    // `tool-bar-mode`. Nothing after this block reads the frame it returns.
 +    if !late {
 +        let frame_id = bootstrap_gui_startup_terminal(evaluator);
-+        // Only the startup path reserved a graphical terminal to retire. A
-+        // daemon joining a display later has its own terminal in use, and
-+        // retiring that ends the command loop it is serving from.
++        // Only the startup path reserves a graphical terminal here. A daemon
++        // joining a display later retired its reserved slot at boot, and its
++        // command loop is already running.
 +        if startup.daemon.is_some() {
 +            neovm_core::emacs_core::terminal::pure::retire_unattached_initial_terminal(evaluator)
 +                .expect("daemon bootstrap reserved the graphical terminal without attached frames");
@@ -1230,7 +1495,7 @@ index 8c0517ba60..e082e15281 100644
      evaluator.set_display_host(Box::new(PrimaryWindowDisplayHost {
          resources,
          system_fonts: bootstrap_display.font_defaults.system_fonts(),
-@@ -5377,7 +5747,9 @@ fn run_gui_evaluator_worker(
+@@ -5377,7 +5759,9 @@ fn run_gui_evaluator_worker(
          gui_startup: Some(GuiStartupParameters {
              display: bootstrap_display.clone(),
              preferred_font,
@@ -1241,7 +1506,7 @@ index 8c0517ba60..e082e15281 100644
              primary_frame: Arc::clone(&primary_frame),
              pending_request: None,
              pending_position: None,
-@@ -5395,7 +5767,7 @@ fn run_gui_evaluator_worker(
+@@ -5395,7 +5779,7 @@ fn run_gui_evaluator_worker(
          image_catalog: Rc::new(AsyncImageCatalog::new(
              emacs_comms.cmd_tx.clone(),
              Some(render_waker.clone()),
@@ -1250,7 +1515,7 @@ index 8c0517ba60..e082e15281 100644
              Some(image_redisplay_waker),
              image_decode_client,
          )),
-@@ -5407,15 +5779,32 @@ fn run_gui_evaluator_worker(
+@@ -5407,15 +5791,32 @@ fn run_gui_evaluator_worker(
          frame_opacity: Arc::clone(&emacs_comms.frame_opacity),
          requested_frame_shader: Mutex::new(None),
          #[cfg(feature = "neo-term")]
@@ -1286,7 +1551,7 @@ index 8c0517ba60..e082e15281 100644
      let mut font_changes = font_observer.take_changes();
      #[cfg(target_os = "linux")]
      let mut font_render_changes = font_observer.take_raster_changes();
-@@ -5423,10 +5812,8 @@ fn run_gui_evaluator_worker(
+@@ -5423,10 +5824,8 @@ fn run_gui_evaluator_worker(
      let mut font_render_changes: crossbeam_channel::Receiver<
          neomacs_display_protocol::DesktopFontRenderOptions,
      > = crossbeam_channel::never();
@@ -1299,7 +1564,7 @@ index 8c0517ba60..e082e15281 100644
      std::thread::Builder::new()
          .name("input-bridge".to_string())
          .spawn(move || {
-@@ -5525,9 +5912,7 @@ fn run_gui_evaluator_worker(
+@@ -5525,9 +5924,7 @@ fn run_gui_evaluator_worker(
                                          },
                                      ..
                                  },
@@ -1310,7 +1575,7 @@ index 8c0517ba60..e082e15281 100644
                              _ => {
                                  trailing = Some(next);
                                  break;
-@@ -5548,25 +5933,41 @@ fn run_gui_evaluator_worker(
+@@ -5548,25 +5945,41 @@ fn run_gui_evaluator_worker(
              }
          })
          .expect("Failed to spawn input bridge thread");
@@ -1363,7 +1628,7 @@ index 8c0517ba60..e082e15281 100644
      evaluator.scroll_preview_fn = Some(Box::new(move |eval, frame, window, inputs| {
          let intent = frame_layout::resolved_scroll_preview(eval, frame, window, inputs);
          if let Some(intent) = intent
-@@ -5575,13 +5976,12 @@ fn run_gui_evaluator_worker(
+@@ -5575,13 +5988,12 @@ fn run_gui_evaluator_worker(
                      neomacs_display_runtime::thread_comm::WindowCommand::ScrollPreview(intent),
                  ))
                  .is_ok()
@@ -1380,7 +1645,7 @@ index 8c0517ba60..e082e15281 100644
      let display_thread = std::thread::current().id();
      evaluator.install_frontend_redisplay(move |eval: &mut Context| {
          // A secondary TTY selected on another owner's thread has the same
-@@ -5595,33 +5995,129 @@ fn run_gui_evaluator_worker(
+@@ -5595,33 +6007,129 @@ fn run_gui_evaluator_worker(
              return neovm_core::emacs_core::eval::RedisplayOutcome::Busy;
          }
          frame_layout::frontend_redisplay_outcome(eval, |eval| {
@@ -1531,7 +1796,75 @@ index 8c0517ba60..e082e15281 100644
      // Lisp's frame-initialize will create the first GUI frame. Publishing the
      // startup terminal as a GUI scene would expose the same premature frame.
  
-@@ -6303,11 +6799,16 @@ pub unsafe fn run(mode: RuntimeMode) {
+@@ -6125,10 +6633,15 @@ pub unsafe fn run(mode: RuntimeMode) {
+ 
+     let interactivity =
+         Interactivity::from_noninteractive(startup.noninteractive || startup.daemon.is_some());
+-    // Daemons still bootstrap an initial TTY frame. When a client starts one
+-    // from a graphical session, retain native hosting on the OS main thread;
+-    // the existing startup lifecycle waits without creating a window until
+-    // Lisp receives the first graphical frame request.
++    // Daemons still bootstrap an initial TTY frame. A daemon that can only
++    // host graphics from startup (an inherited WAYLAND_SOCKET, which cannot be
++    // deferred, or a platform without late connections) retains native
++    // hosting on the OS main thread; the existing startup lifecycle waits
++    // without creating a window until Lisp receives the first graphical frame
++    // request. A Linux daemon otherwise opens no display until a frame asks
++    // for one, as GNU daemons do: a process has one winit event loop, and a
++    // connection opened here would refuse every later display, including one
++    // a compositor hosted in this process publishes after startup.
+     let gui_connection = if startup.frontend == FrontendKind::Gui {
+         let system_name = graphical_system_name();
+         Some(
+@@ -6151,6 +6664,7 @@ pub unsafe fn run(mode: RuntimeMode) {
+         )
+     } else if startup.daemon.is_some()
+         && !startup.noninteractive
++        && !neomacs_display_runtime::display_identity::daemon_may_open_gui_host_later()
+         && neomacs_display_runtime::display_identity::should_open_daemon_gui_host()
+     {
+         let system_name = graphical_system_name();
+@@ -6264,13 +6778,33 @@ pub unsafe fn run(mode: RuntimeMode) {
+     evaluator.set_variable("dump-mode", Value::NIL);
+     tracing::info!("Context initialized");
+ 
++    // A daemon that may open a graphical connection later gets the
++    // establisher below. Its first connection takes the primary terminal slot.
++    let may_open_gui_later = startup.daemon.is_some()
++        && !startup.noninteractive
++        && neomacs_display_runtime::display_identity::daemon_may_open_gui_host_later();
++
+     // 3. Bootstrap the host-side initial frame/buffers.
+-    let _bootstrap = bootstrap_buffers(&mut evaluator, width, height, bootstrap_display);
+-    let frame_id = evaluator
+-        .frame_manager()
+-        .selected_frame()
+-        .expect("No selected frame after bootstrap")
+-        .id;
++    let frame_id = if may_open_gui_later {
++        // As a daemon that hosts graphics from startup does, keep the initial
++        // frame on a terminal of its own and leave the primary slot unused for
++        // the connection. GNU `x_term_init` creates a new terminal for a
++        // display, so the initial frame stays on `initial_terminal`, with no
++        // window system, after the last graphical frame is deleted. This runs
++        // before the outer command loop starts, so no keyboard is reading
++        // from the slot it retires.
++        let frame_id = bootstrap_gui_startup_terminal(&mut evaluator);
++        neovm_core::emacs_core::terminal::pure::retire_unattached_initial_terminal(&mut evaluator)
++            .expect("daemon bootstrap reserved the graphical terminal without attached frames");
++        frame_id
++    } else {
++        let _bootstrap = bootstrap_buffers(&mut evaluator, width, height, bootstrap_display);
++        evaluator
++            .frame_manager()
++            .selected_frame()
++            .expect("No selected frame after bootstrap")
++            .id
++    };
+     configure_gnu_startup_state(&mut evaluator, frame_id, &startup);
+     if tty_init::should_enable_live_tty_io(&startup) {
+         termcap_input::seed_input_decode_map_from_terminal(&mut evaluator);
+@@ -6303,11 +6837,16 @@ pub unsafe fn run(mode: RuntimeMode) {
  
      // Prepare the unbounded native publication owner before the reader can
      // acquire input. The Context retains it until activation at the original step.
@@ -1548,19 +1881,16 @@ index 8c0517ba60..e082e15281 100644
          let input_publisher = PrimaryInputPublisher::new(
              input.clone(),
              Arc::clone(&primary_window_size),
-@@ -6387,6 +6888,30 @@ pub unsafe fn run(mode: RuntimeMode) {
+@@ -6387,6 +6926,27 @@ pub unsafe fn run(mode: RuntimeMode) {
          )
      };
  
-+    // A daemon starts unhosted and, when the display is hosted in this same
-+    // process, starts before the compositor exists. Give it the establisher so
-+    // the first graphical frame can open the connection that was missing at
-+    // startup. `should_open_daemon_gui_host` already covers the case where a
-+    // display was inherited; this covers the one where it appears later.
-+    if startup.daemon.is_some()
-+        && neomacs_display_runtime::display_identity::daemon_may_open_gui_host_later()
-+        && let Some(input) = late_gui_input
-+    {
++    // A Linux daemon starts unhosted, and when the display is hosted in this
++    // same process, starts before the compositor exists. Give it the
++    // establisher so the first graphical frame opens the connection, whether
++    // the display was inherited or appeared after startup. Only an inherited
++    // WAYLAND_SOCKET was opened at startup.
++    if may_open_gui_later && let Some(input) = late_gui_input {
 +        // The layer that installs the neo frame-creation method. The startup
 +        // GUI path loads it before any frame is asked for; a daemon has to load
 +        // it too, or `(make-frame '((window-system . neo)))` — which is what a
