@@ -176,10 +176,9 @@ in
   # two cannot disagree: the import IS the switch. A hard definition, not
   # mkDefault — this is an invariant of importing ewm.nix, not an opinion.
   #
-  # One statement rather than two dotted ones: the module system refuses a
+  # One statement rather than several dotted ones: the module system refuses a
   # second definition of the same dynamic key (`users.${config.emanix.username}')
-  # from a single module, and that is the right shape here anyway — the two
-  # settings below are one decision about which Emacs this host has.
+  # from a single module.
   home-manager.users.${config.emanix.username} = {
     emanix.ewm.enable = true;
 
@@ -198,6 +197,11 @@ in
     # module requires pwayl specifically — only that the base named here is the
     # same build the daemon runs, which is why the choice lives in one place.
     emanix.emacs.base = ewmEmacs;
+
+    # The capture tools the PrintScreen command runs. They are installed with
+    # the compositor that binds the key, so an EWM host has them whatever
+    # `emanix.gui` is.
+    home.packages = [ pkgs.grim pkgs.slurp pkgs.wl-clipboard ];
   };
   # Autologin is OPT-IN, and defaults OFF.
   #
@@ -394,7 +398,7 @@ in
     };
 
     # EWM runtime deps + the single Emacs (gives emacsclient on the system PATH).
-    # wl-clipboard comes from home/packages.nix's gui block.
+    # The capture tools and wl-clipboard are user packages, set above.
     systemPackages = with pkgs; [
       theEmacs
       brightnessctl

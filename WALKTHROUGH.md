@@ -152,7 +152,6 @@ holds the option. `emanix.*` is in this repository.
 | `emanix.theme` | The name of the palette |
 | `emanix.gui` | The machine has a screen |
 | `emanix.git.userName`, `emanix.git.userEmail` | The git identity |
-| `emanix.ghostty.enable` | Use Ghostty as the terminal |
 | `emanix.emacs.extraPackages` | The Emacs packages of the consumer |
 | `emanix.emacs.base` | The Emacs build that those packages compile against. The distribution sets it. Do not set it by hand |
 | `emanix.hardware.gpu` | The graphics option. The default is `null` |
@@ -316,11 +315,11 @@ nothing. `checks/check-index.nix` asserts this table names every check.
 | `theme-switch` | The theme switch works |
 | `prose` | The prose renderer works, including the drawn org table (markdown rendering belongs to `markdown-modern`, which `checks/prose.nix` does not claim) |
 | `web` | The web layer detects templates, picks the right mode, and picks the right formatter |
-| `welcome` | The welcome buffer finds its dismissal marker and its configuration repository |
+| `welcome` | The welcome buffer finds its dismissal marker and its configuration repository, and shows the EWM keys only under EWM. `emanix-ewm.el` configures no output |
 | `ordo-chat-glue` | The ordo chat glue saves only project buffers and shows session and cost |
 | `agent-acp-wrapper` | The adapter runs with a small PATH |
 | `modeline-segments` | The extension point for the consumer works |
-| `ewm-screenshot` | PrintScreen's capture orchestration (slurp, grim, the save/copy choice) |
+| `ewm-screenshot` | PrintScreen's capture orchestration (slurp, grim, the save/copy choice). An EWM host has `grim` and `slurp` when `emanix.gui` is false |
 | `welcome-keys` | Every key in the welcome text is a real key |
 | `retired-names` | No live `.nix` file names a directory that was renamed on 2026-08-30 |
 | `check-index` | Every check is named in this table |

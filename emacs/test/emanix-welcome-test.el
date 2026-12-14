@@ -103,4 +103,31 @@ list is recomputed against a directory this test controls, then calls
             (kill-buffer "*emanix-welcome*")))
       (delete-directory dir t))))
 
+(defun emanix-welcome-test--render (ewm)
+  "Return the welcome text as rendered with the `ewm' feature set to EWM."
+  (let ((emanix-welcome-repo-candidates (list "/nonexistent-emanix-path"))
+        (saved features))
+    (unwind-protect
+        (progn
+          (setq features (if ewm (cons 'ewm saved) (remq 'ewm saved)))
+          (emanix-welcome)
+          (prog1 (with-current-buffer "*emanix-welcome*" (buffer-string))
+            (kill-buffer "*emanix-welcome*")))
+      (setq features saved))))
+
+(ert-deftest emanix-welcome-without-ewm-shows-no-super-key ()
+  "A host without EWM has no super keys, so the buffer must not teach them.
+The keys that are bound on every host are still shown."
+  (let ((text (emanix-welcome-test--render nil)))
+    (should-not (string-match-p "s-<return>" text))
+    (should-not (string-match-p "\\_<s-" text))
+    (dolist (key '("C-c t" "C-x g" "C-c z"))
+      (should (string-match-p (regexp-quote key) text)))))
+
+(ert-deftest emanix-welcome-with-ewm-shows-the-super-keys ()
+  "Under EWM the buffer shows the compositor's keys beside the common ones."
+  (let ((text (emanix-welcome-test--render t)))
+    (should (string-match-p "s-<return>" text))
+    (should (string-match-p "C-c t" text))))
+
 ;;; emanix-welcome-test.el ends here

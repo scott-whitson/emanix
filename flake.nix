@@ -340,9 +340,9 @@
           # holds the seam. See checks/modeline-segments.nix.
           modeline-segments = import ./checks/modeline-segments.nix { pkgs = emacsPkgs; };
 
-          # The PrintScreen screenshot command's unit tests. See
-          # checks/ewm-screenshot.nix.
-          ewm-screenshot = import ./checks/ewm-screenshot.nix { pkgs = emacsPkgs; };
+          # The PrintScreen screenshot command's unit tests, and the capture
+          # tools an EWM host must carry. See checks/ewm-screenshot.nix.
+          ewm-screenshot = import ./checks/ewm-screenshot.nix { pkgs = emacsPkgs; inherit mkHost; };
 
           # The theme switch's unit tests. See checks/theme-switch.nix.
           theme-switch = import ./checks/theme-switch.nix { pkgs = emacsPkgs; };
@@ -403,7 +403,8 @@
           # choice. See checks/web.nix.
           web = import ./checks/web.nix { pkgs = emacsPkgs; };
 
-          # The welcome buffer's dismissal marker and config-repo detection.
+          # The welcome buffer's dismissal marker, config-repo detection and EWM-key
+          # gating, and the rule that emanix-ewm.el configures no output.
           # See checks/welcome.nix.
           welcome = import ./checks/welcome.nix { pkgs = emacsPkgs; };
 

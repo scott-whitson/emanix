@@ -93,12 +93,21 @@ machines it exists for.  CANDIDATES defaults to
     (with-current-buffer buf
       (let ((inhibit-read-only t))
         (erase-buffer)
-        (insert "Emanix — Emacs is the desktop.\n\n")
-        (insert "  s-<return>   terminal\n")
-        (insert "  s-1 … s-9    frame slots       C-c t   ghostel\n")
-        (insert "  s-d          app launcher      C-x g   magit\n")
-        (insert "  s-arrows     move focus        C-c z   prose mode\n")
-        (insert "                                 C-c v   toggle dark / light\n\n")
+        ;; The super keys are the compositor's, so they are shown only where
+        ;; Emacs is the compositor. `ewm' is required by --eval after init,
+        ;; which is before `emacs-startup-hook' renders this buffer.
+        (if (featurep 'ewm)
+            (progn
+              (insert "Emanix — Emacs is the desktop.\n\n")
+              (insert "  s-<return>   terminal\n")
+              (insert "  s-1 … s-9    frame slots       C-c t   ghostel\n")
+              (insert "  s-d          app launcher      C-x g   magit\n")
+              (insert "  s-arrows     move focus        C-c z   prose mode\n")
+              (insert "                                 C-c v   toggle dark / light\n\n"))
+          (insert "Emanix\n\n")
+          (insert "  C-c o   app launcher      C-c t   ghostel\n")
+          (insert "  C-x g   magit             C-c z   prose mode\n")
+          (insert "  C-c v   toggle dark / light\n\n"))
         (if repo
             (insert (format "  Your config    %s\n" repo))
           (insert "  ⚠ This machine has no config repo yet.\n")

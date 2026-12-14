@@ -174,7 +174,7 @@ the link back, so the fixture creates one."
 
 (ert-deftest emanix-theme-plan-omits-links-whose-source-is-absent ()
   "link_if_present, in plan form.
-ghostty renders per-palette files only where `emanix.ghostty.enable' is
+ghostty renders per-palette files only where `emanix.gui' is
 set, so a plan must not name a source that is not there."
   (emanix-theme-test--with-tree
     (let ((before (length (plist-get (emanix-theme--plan "duskthorn") :links))))

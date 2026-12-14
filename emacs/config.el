@@ -847,21 +847,6 @@ Each cdr is verified to render at the default face's cell width.")
 ;; itself replaced.
 (add-hook 'ghostel-mode-hook #'emanix/terminal-fix-glyph-widths)
 
-;; Agents — Claude Code and pi as Emacs buffers, through ordo's chat (glue in
-;; lisp/emanix-ordo-chat.el). C-c C-' opens the sessions pane: its first two
-;; rows start a session in the current project or in ~, and the rows below
-;; resume one, so one key covers every start. C-c p is unbound. The checkout
-;; has no generated autoloads, so these name their files.
-(autoload 'ordo-session-new "ordo-sessions"
-  "Start an ordo session; with a prefix argument, pick agent, model and place." t)
-(autoload 'ordo-sessions "ordo-sessions"
-  "Show the ordo sessions pane, whose first rows start a session." t)
-(autoload 'ordo-chat-send-region "ordo-chat"
-  "Quote the region into an ordo session's prompt." t)
-(global-set-key (kbd "C-c C-'") #'ordo-sessions)
-;; C-c r sends the active region to the ordo chat buffer.
-(global-set-key (kbd "C-c r") #'ordo-chat-send-region)
-
 ;; Frame title must ALWAYS contain "emacs": GlazeWM's ignore rule on the
 ;; work laptop matches WSLg windows by title to leave the Emacs frame
 ;; unmanaged (the default title is bare "%b" once a second frame exists,

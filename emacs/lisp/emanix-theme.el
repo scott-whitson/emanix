@@ -259,7 +259,7 @@ means a theme tree cannot execute anything in this Emacs."
   "Return the (SOURCE . TARGET) symlinks for theme NAME in DIR.
 Sources that do not exist are dropped, which is `link_if_present' from
 the bash this replaces: ghostty renders its palettes only on hosts with
-`emanix.ghostty.enable'."
+`emanix.gui'."
   (seq-filter
    (lambda (pair) (file-exists-p (car pair)))
    (list
