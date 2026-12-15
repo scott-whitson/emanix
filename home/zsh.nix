@@ -83,47 +83,32 @@ in
         export PATH="/nix/var/nix/profiles/default/bin:$PATH"
       fi
 
-      # Emacs clients. ec prefers the Wayland display: pgtk emacs over X11 is
-      # unsupported (warns, sporadic crashes) and picks X11 whenever $DISPLAY
-      # is set — which WSLg always does alongside $WAYLAND_DISPLAY.
+      # Emacs clients. ec opens a GUI frame on the display Emacs should draw
+      # on: EWM's own socket when the daemon runs the compositor, so a shell
+      # outside the session still lands inside it, and this shell's Wayland
+      # display otherwise. Wayland is preferred because a GUI Emacs over X11
+      # warns and crashes, and $DISPLAY is often set beside $WAYLAND_DISPLAY.
+      #
+      # A consumer may define ec_precheck to refuse a frame its host cannot
+      # show; ec runs it first and stops if it fails.
       ec() {
-        if [[ -n "$WAYLAND_DISPLAY" ]]; then
-          # WSLg's compositor can die while its socket FILES survive (seen
-          # 2026-07-26). pgtk emacs KILLS THE WHOLE DAEMON when a frame
-          # can't open its display, so probe liveness first: WSLg's X0
-          # socket vanishes exactly when the compositor is dead.
-          if [[ -d /mnt/wslg ]] && [[ ! -S /tmp/.X11-unix/X0 ]]; then
-            echo "ec: WSLg display looks dead (no /tmp/.X11-unix/X0) — restart the distro:" >&2
-            echo "    wsl --terminate <distro> (from PowerShell, then reopen)" >&2
-            return 1
-          fi
-          # Rarer sibling failure: the compositor is ALIVE (X0 present, frames
-          # create, frame-visible-p says t) but weston hit an I/O error mapping
-          # /mnt/shared_memory at session start and so set use_gfxredir = 0 —
-          # killing the channel that carries window pixels to Windows. Frames
-          # then open, take focus, get a taskbar button and never paint; the
-          # window title gains a "[WARN:COPY MODE]" prefix. Cost a morning on
-          # 2026-08-10 because every symptom points at emacs/GlazeWM/monitors
-          # instead. weston logs the value once per session and /mnt/wslg is
-          # tmpfs, so this always describes the CURRENT session.
-          if [[ "$(grep -a 'use_gfxredir' /mnt/wslg/weston.log 2>/dev/null | tail -1)" == *"= 0"* ]]; then
-            echo "ec: WSLg has gfxredir disabled — a GUI frame would open but never paint." >&2
-            echo "    weston failed to map /mnt/shared_memory when this session started." >&2
-            echo "    Fix: wsl --shutdown   (from PowerShell, then reopen)" >&2
-            echo "    Note: wsl --terminate is NOT enough, nor is killing msrdc.exe." >&2
-            echo "    Until then use: et   (terminal frame, same daemon, unaffected)" >&2
-            return 1
-          fi
+        if (( $+functions[ec_precheck] )); then ec_precheck || return 1; fi
+        local display
+        display=$(emacsclient -e '(and (fboundp (quote ewm-socket)) (ewm-socket))' 2>/dev/null)
+        display=''${display//\"/}
+        [[ "$display" == nil ]] && display=
+        display=''${display:-$WAYLAND_DISPLAY}
+        if [[ -n "$display" ]]; then
           # Reuse a visible frame instead of paying for a new one: measured on
           # whistle 2026-10-27, make-frame cost 274 ms cold against 34 ms warm,
           # and the cold frame is the whole wait before the first keypress.
           # `framep' is `t' for a tty frame, so the predicate skips tty and
-          # invisible frames -- the daemon keeps a stale invisible pgtk one.
+          # invisible frames -- the daemon keeps a stale invisible one.
           local raise='(let ((f (seq-find (lambda (f) (and (not (eq (framep f) (quote t))) (eq (frame-parameter f (quote visibility)) (quote t)))) (frame-list)))) (if f (progn (select-frame-set-input-focus f) (raise-frame f) t) (error "ec: no frame")))'
-          if emacsclient -d "$WAYLAND_DISPLAY" -e "$raise" >/dev/null 2>&1; then
-            [[ $# -eq 0 ]] || emacsclient -d "$WAYLAND_DISPLAY" "$@"
+          if emacsclient -d "$display" -e "$raise" >/dev/null 2>&1; then
+            [[ $# -eq 0 ]] || emacsclient -d "$display" "$@"
           else
-            emacsclient -c -d "$WAYLAND_DISPLAY" "$@"
+            emacsclient -c -d "$display" "$@"
           fi
         else
           emacsclient -c "$@"
