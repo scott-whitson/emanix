@@ -1,0 +1,50 @@
+diff --git a/compositor/src/backend/nested.rs b/compositor/src/backend/nested.rs
+index 3c951c9..9fba23a 100644
+--- a/compositor/src/backend/nested.rs
++++ b/compositor/src/backend/nested.rs
+@@ -66,6 +66,10 @@ impl NestedBackend {
+         // loop off the main thread unless asked, so ask.
+         let (graphics, winit_events) = winit::init_with_any_thread::<GlesRenderer>(true)
+             .map_err(|error| anyhow::anyhow!("nested: could not open a window: {error:?}"))?;
++        // No client-side decorations. WSLg maps each decoration sub-surface as
++        // its own host window and left them on screen after fullscreen hid
++        // them. The host window manager moves and sizes the window instead.
++        graphics.window().set_decorations(false);
+ 
+         let size = graphics.window_size();
+         let mode = Mode {
+@@ -314,6 +318,16 @@ impl NestedBackend {
+         ewm.queue_event(crate::Event::OutputsComplete);
+     }
+ 
++    /// Follow a fullscreen request on EWM's output with the host window, so a
++    /// fullscreen frame fills the host's screen instead of only EWM's window.
++    /// The host's resize then comes back through `resized`.
++    pub fn set_host_fullscreen(&self, on: bool) {
++        use smithay::reexports::winit::monitor::Fullscreen;
++        self.graphics
++            .window()
++            .set_fullscreen(on.then_some(Fullscreen::Borderless(None)));
++    }
++
+     /// Whether the output is still enabled by config. Used before rendering.
+     pub fn output_enabled(&self, ewm: &Ewm) -> bool {
+         output_enabled(ewm, OUTPUT_NAME)
+diff --git a/compositor/src/lib.rs b/compositor/src/lib.rs
+index 23b54f4..28cb887 100644
+--- a/compositor/src/lib.rs
++++ b/compositor/src/lib.rs
+@@ -2596,6 +2596,13 @@ impl State {
+     pub(crate) fn set_surface_fullscreen(&mut self, id: u64, fullscreen: bool) {
+         self.ewm.set_surface_fullscreen(id, fullscreen);
+         self.refresh_pointer_after_layout();
++        // ponytail: the newest request decides the host window, so leaving
++        // fullscreen on one surface drops the host out of fullscreen even if
++        // another surface is still fullscreen. Ask the layout whether any
++        // surface is fullscreen if that ever matters.
++        if let backend::Backend::Nested(nested) = &self.backend {
++            nested.set_host_fullscreen(fullscreen);
++        }
+     }
+ 
+     /// A client asked for fullscreen `on`. Every request is answered with a configure.

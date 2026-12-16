@@ -1,0 +1,17 @@
+diff --git a/compositor/src/backend/nested.rs b/compositor/src/backend/nested.rs
+index 3c951c9..695b454 100644
+--- a/compositor/src/backend/nested.rs
++++ b/compositor/src/backend/nested.rs
+@@ -311,6 +311,12 @@ impl NestedBackend {
+         if let Some(state) = ewm.output_state.get_mut(&self.output) {
+             state.redraw_state = RedrawState::Idle;
+         }
++        // What the DRM and headless backends do after a mode change: re-map
++        // the output's geometry and resize its backdrops, then give Emacs the
++        // new size. Without these a maximized host window kept the frame at
++        // its first size.
++        ewm.output_config_changed(&self.output);
++        self.output_infos.announce(OUTPUT_NAME, ewm);
+         ewm.queue_event(crate::Event::OutputsComplete);
+     }
+ 

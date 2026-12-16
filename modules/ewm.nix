@@ -78,6 +78,9 @@ let
       ../patches/ewm-vendor-keysym.patch
       ../patches/ewm-placeholder-output.patch
       ../patches/ewm-nested-ready.patch
+      ../patches/ewm-nested-resize.patch
+      ../patches/ewm-nested-fullscreen.patch
+      ../patches/ewm-nested-frame-callbacks.patch
     ];
     # Every patch is written the way a maintainer generates one -- `git diff`
     # from the repository root, so a/compositor/src/module.rs. ewm-core's

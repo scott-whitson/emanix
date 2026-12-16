@@ -847,6 +847,17 @@ Each cdr is verified to render at the default face's cell width.")
 ;; itself replaced.
 (add-hook 'ghostel-mode-hook #'emanix/terminal-fix-glyph-widths)
 
+;; Neomacs ships the cursor color cycle on, at 24 fps. It redraws the frame
+;; 24 times a second for as long as Emacs runs: measured 2026-12-16 on
+;; whistle, it was 300 of 344 frames, and turning it off took the idle
+;; process from 12.5% to 2.7% CPU. Effects take `setopt'; `setq' stores the
+;; value without telling the renderer. The bound check keeps a GNU Emacs
+;; fallback loading this file.
+(when (boundp 'neomacs-effect-cursor-color-cycle)
+  (setopt neomacs-effect-cursor-color-cycle
+          (plist-put (copy-sequence neomacs-effect-cursor-color-cycle)
+                     :enabled nil)))
+
 ;; Frame title must ALWAYS contain "emacs": GlazeWM's ignore rule on the
 ;; work laptop matches WSLg windows by title to leave the Emacs frame
 ;; unmanaged (the default title is bare "%b" once a second frame exists,
