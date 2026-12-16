@@ -17,6 +17,15 @@ runs it, and the only safe way inside a running desktop. It takes Smithay from
 the winit event loop off the main thread. Neither change is being offered
 upstream. The patches below still apply on top of the fork branch.
 
+The branch also carries the fixes that make the nested backend usable on
+whistle, each measured there on 2026-12-16: it sends `Ready` (the Lisp side
+waited 30 seconds and the daemon exited without it), follows a resized host
+window, follows fullscreen with the host window and opens without client-side
+decorations (WSLg mapped each decoration sub-surface as its own Windows
+window), releases frame callbacks after each render (Emacs drew once a second
+without it), and opens maximized. They lived here as patches 4 to 7 until
+they moved into the branch.
+
 ## 1. `patches/ewm-vendor-keysym.patch` — a key name reported only by number
 
 EWM cannot bind a key Emacs reports only by number: the media/vendor keysyms in
@@ -78,74 +87,6 @@ can host.
 ran `ewm-start-module`, the compositor came up headless inside it, and
 `(x-open-connection "wayland")` returned `OPEN-OK`. `(ewm--window-system)`
 returned `neo` and `(featurep 'neomacs)` was `t`.
-
-## 4. `patches/ewm-nested-ready.patch` — the nested backend never says it is ready
-
-`ewm--start-compositor` waits up to 30 seconds for the compositor's `Ready`
-event. Only `backend/drm.rs` sends it, so a nested EWM brings up its socket,
-output and the first Emacs frame, and then the Lisp side times out with
-"Compositor failed to become ready" and the daemon exits. This was measured on
-whistle on 2026-12-16: every start inside WSLg died this way, and `ec` had no
-server to reach. The patch sends `Ready` from `run_nested` right after the
-`Environment` event, when the socket is already up, the same point the DRM
-backend chooses.
-
-**Exit condition:** the `nested-backend` branch of the fork sends `Ready`
-itself. The patch belongs in that branch.
-
-## 5. `patches/ewm-nested-resize.patch` — a resized host window left the frame at its first size
-
-`NestedBackend::resized` changed the output's mode and queued
-`OutputsComplete`. The DRM and headless backends also call
-`output_config_changed`, which re-maps the output's geometry in the layout, and
-announce the output to Emacs again. The nested backend did neither, so after a
-maximize on whistle the Emacs frame kept its starting size. The patch adds both
-calls. Measured 2026-12-16 on whistle: a maximize took the frame from 672x663
-to 1280x800.
-
-**Exit condition:** the fork's `nested-backend` branch makes both calls in
-`resized`.
-
-## 6. `patches/ewm-nested-fullscreen.patch` — fullscreen stayed inside EWM's window
-
-A fullscreen request filled EWM's output, and in the nested backend that output
-is only the host window. The patch forwards every fullscreen change in
-`State::set_surface_fullscreen` to the host window as borderless fullscreen.
-The host's resize then reaches Emacs through patch 5, so this patch depends on
-it. Measured 2026-12-16 on whistle: `toggle-frame-fullscreen` took the frame
-from 1280x800 to 1920x1080 and back.
-
-The newest request decides the host window. Leaving fullscreen on one surface
-takes the host window out of fullscreen even if another surface is still
-fullscreen. A `ponytail:` comment in the patch marks this.
-
-The same patch turns off the window's client-side decorations. winit draws its
-title bar and borders as Wayland sub-surfaces, and WSLg maps each sub-surface
-as a separate Windows window. When the window went fullscreen, winit hid them
-but WSLg left all five on screen at the old position. Without decorations the
-window has no title bar to drag, so the host window manager moves and sizes
-it.
-
-**Exit condition:** the fork's `nested-backend` branch follows fullscreen with
-the host window and opens it without decorations.
-
-## 7. `patches/ewm-nested-frame-callbacks.patch` — Emacs redrew once a second
-
-`send_frame_callbacks` answers only surfaces whose primary scanout output is
-the output just rendered. The DRM backend sets that after each render with
-`update_primary_scanout_output` and the element states its compositor returns.
-The nested backend draws with `draw_render_elements`, which returns no states,
-and never made the call. No surface had a primary scanout output, so only the
-1-second fallback timer released frame callbacks, and Neomacs drew one frame
-a second. Typing appeared in bursts.
-
-The patch records every drawn element as rendered, with its full area visible,
-and calls `update_primary_scanout_output` after the draw. Measured 2026-12-16
-on whistle: 10 inserts 0.4 seconds apart produced about 7 host commits in 7
-seconds before the patch and 159 after it.
-
-**Exit condition:** the fork's `nested-backend` branch updates the primary
-scanout output after a nested render.
 
 ## Retired: `patches/ewm-headless-backend.patch` and `patches/ewm-socket-name.patch`
 
