@@ -79,6 +79,20 @@ ran `ewm-start-module`, the compositor came up headless inside it, and
 `(x-open-connection "wayland")` returned `OPEN-OK`. `(ewm--window-system)`
 returned `neo` and `(featurep 'neomacs)` was `t`.
 
+## 4. `patches/ewm-nested-ready.patch` — the nested backend never says it is ready
+
+`ewm--start-compositor` waits up to 30 seconds for the compositor's `Ready`
+event. Only `backend/drm.rs` sends it, so a nested EWM brings up its socket,
+output and the first Emacs frame, and then the Lisp side times out with
+"Compositor failed to become ready" and the daemon exits. This was measured on
+whistle on 2026-12-16: every start inside WSLg died this way, and `ec` had no
+server to reach. The patch sends `Ready` from `run_nested` right after the
+`Environment` event, when the socket is already up, the same point the DRM
+backend chooses.
+
+**Exit condition:** the `nested-backend` branch of the fork sends `Ready`
+itself. The patch belongs in that branch.
+
 ## Retired: `patches/ewm-headless-backend.patch` and `patches/ewm-socket-name.patch`
 
 The headless backend let `ewm-start` run without a VT, DRM master or libinput,
@@ -183,3 +197,4 @@ cd <ewm>/compositor && patch -p2 --dry-run < patches/ewm-vendor-keysym.patch
 ```
 
 All three were checked that way against the pinned revision on 2026-12-09.
+The three `ewm-core` patches were checked again on 2026-12-16.

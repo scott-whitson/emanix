@@ -77,6 +77,7 @@ let
     patches = (old.patches or [ ]) ++ [
       ../patches/ewm-vendor-keysym.patch
       ../patches/ewm-placeholder-output.patch
+      ../patches/ewm-nested-ready.patch
     ];
     # Every patch is written the way a maintainer generates one -- `git diff`
     # from the repository root, so a/compositor/src/module.rs. ewm-core's
@@ -410,7 +411,11 @@ in
     # EWM runtime deps + the single Emacs (gives emacsclient on the system PATH).
     # The capture tools and wl-clipboard are user packages, set above.
     systemPackages = with pkgs; [
-      ewmSession
+      # hiPrio: programs.ewm's ewm-system ships its own bin/ewm-session, and
+      # without it that one wins the buildEnv collision, so the tty1 hook and
+      # whistle's unit run upstream's script (a restarting ewm.service) instead
+      # of this one.
+      (lib.hiPrio ewmSession)
       theEmacs
       brightnessctl
       # Screen lock (ext-session-lock). swayidle fires swaylock on logind's
