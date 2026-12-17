@@ -98,7 +98,6 @@ installer/                        # ISO module, fresh-emanix-install, emanix-ini
 templates/default/                # `nix flake init` host template
 checks/                           # one file per check; `nix flake check` runs them
 tests/                            # shell and python tests the checks call
-patches/                          # ewm patches, applied by modules/ewm.nix
 docs/decisions/                   # maintained: why a value is what it is
 docs/superpowers/                 # specs and plans of work in progress, deleted once it lands
 .github/workflows/ci.yml          # static checks on every PR, full flake check on main

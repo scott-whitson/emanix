@@ -28,14 +28,8 @@ let
   # second Emacs into the closure and the elisp would no longer be built by the
   # Emacs that loads it.
   #
-  # ONE PATCH to ewm-core: an upstream bug (the keysym). See
-  # docs/decisions/ewm-patches.md for its mechanism and exit condition.
-  #
-  # Applied to ewm-core's own source inside its derivation, not to a copy of the
-  # tree as a step before importing it: `pkgs.applyPatches` returns a
-  # DERIVATION, so importing from it put evaluation through
-  # import-from-derivation -- which `nix flake check --no-build`, the gate CI
-  # runs on every pull request, cannot do.
+  # No patches: every change emanix needs in EWM is a commit on the fork
+  # branch the input names. See docs/decisions/ewm-patches.md.
 
   # The compositor's Emacs. emacs/pwayl.nix carries the whole argument for how
   # it is built: emacs31 from emacs-overlay, the passthru reconnect, and why
@@ -58,7 +52,7 @@ let
     then import ../emacs/neomacs.nix { inherit pkgs neomacs; }
     else pwaylEmacs;
 
-  ewmPkgUnpatched = import "${ewm}/nix/default.nix" {
+  ewmPkgBase = import "${ewm}/nix/default.nix" {
     pkgs = pkgsEwm;
     withScreencastSupport = config.programs.ewm.screencast.enable;
     emacsPackage = ewmEmacs;
@@ -67,23 +61,13 @@ let
   ewmCore = lib.findFirst (p: (p.pname or "") == "ewm-core")
     (throw ''
       ewm: upstream's nix/default.nix no longer lists ewm-core in
-      packageRequires, and modules/ewm.nix patches ewm-core's source. Point
-      this at whatever replaced it: until then NO patch is applied, the
-      media/dictation keys stay broken.
+      packageRequires, and modules/ewm.nix overrides ewm-core's postFixup.
+      Point this at whatever replaced it: until then the session cannot load
+      ewm-core.so.
     '')
-    ewmPkgUnpatched.packageRequires;
+    ewmPkgBase.packageRequires;
 
-  ewmCorePatched = ewmCore.overrideAttrs (old: {
-    patches = (old.patches or [ ]) ++ [
-      ../patches/ewm-vendor-keysym.patch
-      ../patches/ewm-placeholder-output.patch
-    ];
-    # Every patch is written the way a maintainer generates one -- `git diff`
-    # from the repository root, so a/compositor/src/module.rs. ewm-core's
-    # source is rooted at compositor/ (nix/default.nix filters it out of the
-    # tree), so one component MORE than the default -p1 has to come off.
-    patchFlags = [ "-p2" ];
-
+  ewmCoreFixed = ewmCore.overrideAttrs (old: {
     # upstream symlinks share/emacs/site-lisp/ewm-core.so to lib/libewm_core.so
     # with a RELATIVE target, and nixpkgs' fixupPhase rewrites it to stay
     # relative. emacsWithPackages then copies that link text into
@@ -100,24 +84,15 @@ let
     '';
   });
 
-  # The elisp package has to reference the PATCHED ewm-core, because that is
-  # how the compositor reaches a session: emacsWithPackages walks
-  # packageRequires to assemble the load path, and ewm-core's own output is
-  # where libewm_core.so is symlinked. Overriding only the Rust side would
-  # build the patch and then load the old library.
-  #
-  # It also carries the window-system patch, which is elisp rather than
-  # compositor: lisp/ewm-frame.el has to know that a Neomacs frame reports
-  # `neo' and provides `neomacs', or ewm--window-system refuses the build and
-  # ewm--output-managed-p matches no frame.
-  ewmPkg = ewmPkgUnpatched.overrideAttrs (old: {
+  # The elisp package has to reference the fixed ewm-core, because that is how
+  # the compositor reaches a session: emacsWithPackages walks packageRequires
+  # to assemble the load path, and ewm-core's own output is where
+  # libewm_core.so is linked. Overriding only the Rust side would build the fix
+  # and then load the old library.
+  ewmPkg = ewmPkgBase.overrideAttrs (old: {
     packageRequires = map
-      (p: if (p.pname or "") == "ewm-core" then ewmCorePatched else p)
+      (p: if (p.pname or "") == "ewm-core" then ewmCoreFixed else p)
       (old.packageRequires or [ ]);
-    patches = (old.patches or [ ]) ++ [ ../patches/ewm-managed-window-systems.patch ];
-    # Written the way a maintainer generates one, so a/lisp/ewm-frame.el. The
-    # elisp source is rooted at lisp/, one component more than -p1 takes off.
-    patchFlags = [ "-p2" ];
   });
 
   # One EWM session, from stale-daemon cleanup to teardown: the tty1 hook below

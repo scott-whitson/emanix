@@ -8,21 +8,14 @@
 # the compositor up inside it, and the first graphical frame opens the
 # connection. See docs/decisions/neomacs.md.
 #
-# That path is not upstream. patches/neomacs-late-gui-connection.patch carries
-# it, and the derivation is patched here rather than the input being followed
-# to a fork, so the pin in flake.lock stays the revision it names.
+# That path is not upstream yet. flake.nix takes Neomacs from the owner's fork,
+# branch emanix-late-gui: an upstream revision plus the late-connection series.
 { pkgs, neomacs, ... }:
 
 let
   # The overlay is applied here rather than to flake.nix's pkgs, so pkgs.neomacs
   # is reachable only through this expression — the shape emacs/pwayl.nix uses.
-  raw = (pkgs.extend neomacs.overlays.default).neomacs.overrideAttrs (old: {
-    patches = (old.patches or [ ]) ++ [ ../patches/neomacs-late-gui-connection.patch ];
-    # Written the way a maintainer generates one: git diff from the repository
-    # root, so a/crates/neomacs/src/main.rs, against a source rooted at the
-    # repository root. The default -p1 is right.
-    patchFlags = [ "-p1" ];
-  });
+  raw = (pkgs.extend neomacs.overlays.default).neomacs;
 in
 # `passthru.pkgs` is what EWM's nix/default.nix builds its own elisp through
   # (`emacsPackage.pkgs.trivialBuild`), so a base without it cannot be the EWM

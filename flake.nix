@@ -21,8 +21,8 @@
       # The owner's fork, branch nested-backend: upstream EWM plus the nested
       # Wayland-client backend, which runs EWM as a window inside another
       # compositor when one already serves the process. That is how a host
-      # without a DRM device runs EWM at all. The patches in patches/ewm-*
-      # still apply on top. See docs/decisions/ewm-patches.md.
+      # without a DRM device runs EWM at all. The branch also carries every
+      # other change emanix needs in EWM. See docs/decisions/ewm-patches.md.
       url = "https://codeberg.org/scott-whitson/ewm/archive/nested-backend.tar.gz";
       # Followed like the rest, and it costs nothing to evaluation: modules/
       # ewm.nix consumes this input as a PATH -- `imports = [ "${ewm}/nix/
@@ -77,7 +77,10 @@
     # distribution because a consumer that must name a variant cannot add one.
     # See docs/decisions/neomacs.md for the EWM incompatibility and the pins.
     neomacs = {
-      url = "github:eval-exec/neomacs";
+      # The owner's fork, branch emanix-late-gui: upstream plus the
+      # late-connection series that lets an EWM daemon open its graphical
+      # connection after startup. See docs/decisions/neomacs.md.
+      url = "github:scott-whitson/neomacs/emanix-late-gui";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.home-manager.follows = "home-manager";
     };

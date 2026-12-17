@@ -6,9 +6,8 @@
 # below, case-insensitive, in code and prose alike.
 #
 # Excluded: docs/superpowers/ (specs and plans of work in progress, not edited
-# to match the present), docs/decisions/ (dated decision records) and patches/
-# (third-party patch bodies). This file is excluded because it holds the
-# patterns on purpose.
+# to match the present) and docs/decisions/ (dated decision records). This
+# file is excluded because it holds the patterns on purpose.
 #
 # The second assertion holds the ordo split (E1): ordo brings its own Emacs
 # dependencies, so the shared package list must not carry llm, async or plz,
@@ -40,7 +39,6 @@ pkgs.runCommand "emanix-platform-neutral" { nativeBuildInputs = [ pkgs.ripgrep ]
       --glob '!.git' \
       --glob '!docs/superpowers/**' \
       --glob '!docs/decisions/**' \
-      --glob '!patches/**' \
       --glob '!checks/platform-neutral.nix' \
       -e 'wsl' -e 'glazewm' -e '/mnt/c/' -e 'onedrive' . ; then
     echo

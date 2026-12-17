@@ -73,8 +73,8 @@ home/       the Home Manager tier: the settings of one user
 modules/    the NixOS tier: the settings of the machine
 ```
 
-**`home/`** holds 14 modules and one aggregate. The aggregate is
-`home/default.nix`. The aggregate imports the other 14 modules. The file
+**`home/`** holds 13 modules and one aggregate. The aggregate is
+`home/default.nix`. The aggregate imports the other 13 modules. The file
 `flake.nix` gives the aggregate to Home Manager.
 
 **`modules/`** holds six modules:
@@ -172,7 +172,6 @@ lib/            mkHost, mkDisk, the palettes, and the theme renderer
 installer/      the installer image and the install script
 checks/         the tests of the distribution
 tests/          the shell and Python tests that the checks call
-patches/        the patches for EWM
 templates/      the template that `nix flake init` uses
 docs/           the maintained records (decisions/) and work in progress (superpowers/)
 ```
@@ -307,6 +306,7 @@ compute a derivation path and build nothing. `checks/check-index.nix` asserts th
 | `role-workstation`, `role-server` | The host evaluates under each label (both are one composition — `role` selects no modules); the `homeModules` seam is exercised too |
 | `palette-contrast` | The colors of every palette have enough contrast |
 | `palette-colour` | Every palette fills the 26-slot contract with distinct colours, ordered ramps and a legible cursor; prints each palette's APCA body-text Lc. Gates the au-themes mapping in `lib/au.nix`. See `tests/theme-colour.py` |
+| `palette-freshness` | `lib/au-palettes.json` matches what the pinned au-themes revision regenerates. See `lib/au.nix` for how to refresh it |
 | `template-host` | The template evaluates, with the compositor module, and a host built from the distribution alone names no consumer `bin/` or checkout. The template is the only thing a new user has |
 | `disk-layout` | The disk layout agrees with the recorded layout |
 | `hardware-gpu` | The GPU option reaches the kernel modules |

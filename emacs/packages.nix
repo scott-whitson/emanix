@@ -41,11 +41,6 @@ let
     corfu
     dirvish
     magit
-    # `s' used to sit here as the gdocs dependency. The gdocs workflow moved to
-    # dotfiles on 2026-09-20, and the consumer now supplies `s' through
-    # emanix.emacs.extraPackages — which is what that seam is for. Removed
-    # 2026-09-20 so the distribution carries no package that exists for one
-    # consumer's workflow.
     org-roam
     org
     catppuccin-theme

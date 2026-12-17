@@ -9,8 +9,7 @@
 ;;
 ;;   read-time  an unbalanced paren, "End of file during parsing". Nothing
 ;;              inside config.el could ever catch this, because none of it runs.
-;;   load-time  a bare (require 'gdocs) that signalled because
-;;              ~/.config/emacs/elpa is not on load-path.
+;;   load-time  a bare `require' of a library that was not on load-path.
 ;;
 ;; Both aborted every remaining form, and on an EWM host — where Emacs is the Wayland
 ;; compositor — that meant no top bar, no s-d and no window navigation. EWM

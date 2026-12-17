@@ -1,10 +1,10 @@
 # The EWM patches
 
-`modules/ewm.nix` applies one patch to `ewm-core`'s own source, inside the
-derivation that builds it, and one to the elisp package beside it. The first is
-an upstream bug. The second teaches EWM that Neomacs is a window system it can
-manage. Each has its own exit condition, and each is dropped the moment that
-condition is met.
+emanix applies no patches to EWM. Every change it needs is a commit on the
+owner's fork branch `nested-backend`, which `flake.nix` names as the input.
+Three of those commits were patches in `patches/` until 2026-12-17; the
+sections below keep each one's reason and exit condition, and each commit is
+dropped from the branch when its condition is met.
 
 ## The input is the owner's fork
 
@@ -15,7 +15,7 @@ already serves the process, which is the only way a host without a DRM device
 runs it, and the only safe way inside a running desktop. It takes Smithay from
 `github.com/scott-whitson/smithay`, branch `ewm-any-thread`, which can start
 the winit event loop off the main thread. Neither change is being offered
-upstream. The patches below still apply on top of the fork branch.
+upstream.
 
 The branch also carries the fixes that make the nested backend usable on
 whistle, each measured there on 2026-12-16: it sends `Ready` (the Lisp side
@@ -26,7 +26,13 @@ window), releases frame callbacks after each render (Emacs drew once a second
 without it), and opens maximized. They lived here as patches 4 to 7 until
 they moved into the branch.
 
-## 1. `patches/ewm-vendor-keysym.patch` — a key name reported only by number
+On 2026-12-17 the last three patches moved into the branch as well, one commit
+each on top of `1b60026`: `ed9f438` (the vendor keysym), `cc43204` (the
+placeholder output) and `1dac648` (Neomacs as a managed window system). Each
+commit is the patch applied with `patch`, unchanged, so the built source is the
+one the patched derivations built.
+
+## 1. `ed9f438` — a key name reported only by number
 
 EWM cannot bind a key Emacs reports only by number: the media/vendor keysyms in
 the XF86 `0x1008xxxx` block, which is how this ThinkPad's dictation key arrives.
@@ -39,7 +45,7 @@ deserializes an integer as `Code`, and `KeyName::keysym` reads that through
 
 Above `0x10FFFF` the number is already the keysym, which is what it means on
 the Emacs side: `event-basic-type` of a key Emacs has no name for is the
-keysym itself. The patch reads it as one, and leaves anything inside Unicode a
+keysym itself. The commit reads it as one, and leaves anything inside Unicode a
 codepoint.
 
 **The earlier patch fixed the wrong function.** It parsed hex in
@@ -47,13 +53,15 @@ codepoint.
 number never reaches it — the integer path is `KeyName::Code` — so the patch
 could not affect the symptom it named. It was also redundant where it sat:
 libxkbcommon already accepts `"0x10081247"`. Measured 2026-12-13: with that
-patch reverted, a test of the string form still passed.
+patch reverted, a test of the string form still passed. The redundant hex
+parsing was never removed, so `ed9f438` and the upstream PR branch both still
+carry it beside the `KeyName::Code` fix.
 
 **Exit condition.** Upstream gains a value-above-Unicode case in
 `KeyName::keysym`. PR open at
 https://codeberg.org/ezemtsov/ewm/compare/master...scott-whitson:fix/vendor-keysym-above-unicode
 
-## 2. `patches/ewm-placeholder-output.patch` — an Output built once a second
+## 2. `cc43204` — an Output built once a second
 
 The fallback frame-callback timer fires every second and hands `send_frame` a
 zero-sized placeholder output, because `send_frame` takes a reference it never
@@ -62,11 +70,11 @@ compositor allocated an `Output` per second for the life of the session. Each
 one is logged by smithay as `Creating new Output` and dropped unused; measured
 on a running session, one line per second indefinitely.
 
-The patch keeps the first in a `OnceLock` and reuses it.
+The commit keeps the first in a `OnceLock` and reuses it.
 
 **Exit condition.** Upstream builds the placeholder once.
 
-## 3. `patches/ewm-managed-window-systems.patch` — Neomacs as a managed window system
+## 3. `1dac648` — Neomacs as a managed window system
 
 EWM binds frames to outputs only for the window systems it knows:
 `ewm--managed-window-systems` is `(pgtk pwayl)`. A Neomacs frame reports `neo`
@@ -137,59 +145,17 @@ This is why the patch set grew rather than stayed at two, and it is worth noting
 what it cost to find out: the patch had been silently inapplicable since the
 upstream fix landed, so `nix flake update ewm` could not be run at all without
 first noticing the hunk failure. Any future ewm patch should be checked with
-`patch -p2 --dry-run` from inside the compositor subtree (see the last section)
+`patch -p2 --dry-run` from inside the compositor subtree
 before the lock is moved.
 
-## Why the patches are applied inside the derivation
+## If a patch is ever needed again
 
-`pkgs.applyPatches` returns a DERIVATION. The first version of the keysym patch
-applied it to a copy of the whole tree and then imported upstream's
-`nix/default.nix` from that copy — and reading a file out of a derivation is
-import-from-derivation, so evaluating any host required a build.
-
-That is not a cost CI can absorb. `nix flake check --no-build` is the gate that
-runs on every pull request, precisely so the expensive Emacs builds stay in the
-other job, and it cannot evaluate a flake whose evaluation builds something:
-
-```console
-error: path '...-ewm-patched.drv' is not valid
-```
-
-The message is about validating a reference, not about anything being wrong with
-the patch: with building disallowed, that reference cannot be satisfied. A
-three-line flake whose check is `import (derivation { ... } + "/v")` reproduces
-it exactly, and passes the moment `--no-build` is dropped. Measured 2026-10-27,
-where the static CI job had been red on `main` for that reason alone while the
-building job (`nix flake check`, no flag) stayed green. It was first read here as
-a garbage-collection artefact of one machine, because the same message appears
-locally on a machine whose store lacks the derivation; the reproduction above is
-what corrected that reading.
-
-So the patches are applied to `ewm-core`'s source inside its own derivation,
-which keeps evaluation pure and needs no build to understand the flake.
-Upstream's `nix/default.nix` returns the ELISP package and reaches the compositor
-only through `packageRequires`, so the patches are threaded through that list,
-and the elisp package is re-pointed at the patched build. Overriding only the
-Rust side would compile the patches and then load the old library:
-`emacsWithPackages` assembles the load path by walking `packageRequires`, and
-ewm-core's own output is where `libewm_core.so` is symlinked.
-
-One consequence matters when editing any of them. Each is written the way a
-maintainer generates one — `git diff` from the repository root, so
-`a/compositor/src/module.rs` — while `ewm-core`'s source is rooted at
-`compositor/`, because `nix/default.nix` filters it out of the tree. The
-derivation therefore strips one component more than the default, through
-`patchFlags = [ "-p2" ]`.
-
-The elisp patch takes the same flag for the same reason: its source is rooted
-at `lisp/`, so `a/lisp/ewm-frame.el` also loses one component more than `-p1`
-would take. It is applied to the elisp package rather than to `ewm-core`,
-because that is the derivation whose source contains the file. Check a
-candidate patch the same way:
-
-```console
-cd <ewm>/compositor && patch -p2 --dry-run < patches/ewm-vendor-keysym.patch
-```
-
-All three were checked that way against the pinned revision on 2026-12-09.
-The six `ewm-core` patches were checked again, in order, on 2026-12-16.
+Prefer a commit on `nested-backend`. A patch applied in emanix has to be
+applied to `ewm-core`'s source inside its own derivation, through
+`overrideAttrs`, and never to a copy of the tree with `pkgs.applyPatches`:
+that returns a derivation, importing `nix/default.nix` from it is
+import-from-derivation, and `nix flake check --no-build` (the CI gate on every
+pull request) then fails with `error: path '...-ewm-patched.drv' is not valid`.
+Measured 2026-10-27. `ewm-core`'s source is rooted at `compositor/` and the
+elisp package's at `lisp/`, so a patch made with `git diff` from the repository
+root needs `patchFlags = [ "-p2" ]`.

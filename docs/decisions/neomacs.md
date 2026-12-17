@@ -123,7 +123,7 @@ does not render. On hardware, more faults sat behind it:
   "opening a late graphical connection" once per open, so a recurrence would be
   visible.
 
-The series is rebased onto upstream `babbdc3adc`. It carries weston-headless tests
+The series was then rebased onto upstream `babbdc3adc`, and later carried onto `a2c0f4e`. It carries weston-headless tests
 for the late connection, for a size the compositor dictates, and for a
 compositor that configures only after Lisp acts. Verified 2026-12-11 on rafik
 with EWM `e14a293`: a cold boot reaches a full-size, working Neomacs frame on
@@ -144,21 +144,25 @@ revision, and following ours would force an expensive source rebuild. `nixpkgs`
 and `home-manager` DO follow, like every other input, so flake.lock gains no
 second node for either.
 
-## The pin is the patch's base
+## The input is the owner's fork
 
-The series is `git diff babbdc3adc..late-gui-connection`, so the pin in
-`flake.lock` must stay at `babbdc3adc` until the series lands upstream. A plain
-`nix flake lock --update-input neomacs` moves the pin past the patch's base and
-the patch stops applying. To move the pin, rebase the series onto the new
-revision and regenerate the patch in the same commit.
+`flake.nix` takes Neomacs from `github.com/scott-whitson/neomacs`, branch
+`emanix-late-gui`: an upstream revision with the late-connection series
+committed on top. Until 2026-12-17 the series was
+`patches/neomacs-late-gui-connection.patch`, applied in `emacs/neomacs.nix` on
+top of upstream `a2c0f4e`. The branch was checked against it before the patch
+was deleted: `a2c0f4e` with the patch applied has the same tree as the branch.
+
+`nix flake lock --update-input neomacs` follows the branch, so it moves only
+when the branch does. To move to a newer upstream, rebase `emanix-late-gui`
+onto it and push. The branch `late-gui-connection` backs upstream PR #991 and
+is a different branch.
 
 ## Exit conditions
 
-- **The Neomacs series lands upstream.** `patches/neomacs-late-gui-connection.patch`
-  drops, `emacs/neomacs.nix` goes back to the bare overlay application, and the
-  pin in `flake.lock` advances past it. Until then the patch is what makes the
-  EWM combination work, and it is applied in the derivation so the lock stays
-  the revision it names.
+- **The Neomacs series lands upstream.** The input goes back to
+  `github:eval-exec/neomacs`. Until then the fork branch is what makes the EWM
+  combination work.
 - **Neomacs closes the mutation-path gap** above. The table here is then a
   straightforward win rather than a trade.
 - **nixpkgs gains `neomacs`.** The input, the overlay application in
