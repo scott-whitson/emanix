@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Guards lib/disk.nix against drift. The fixtures are the layouts proven byte-identical to the two hand-written disko files in the consuming
-# flake (see docs/superpowers/specs/2026-09-04-hardware-layer-design.md).
+# flake.
 # They are golden files: a diff here means the generator changed, which for a
 # disk layout means every future install partitions differently.
 #

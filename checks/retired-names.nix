@@ -11,9 +11,9 @@
 #   - `.nix` files only. README.md and WALKTHROUGH.md name the old directories
 #     on purpose, to explain why they are gone; forbidding the words outright
 #     would forbid the record of the decision.
-#   - `docs/` is excluded. docs/superpowers/** is a frozen archive of the
-#     system as it was, and rewriting history there destroys the evidence this
-#     check exists to protect.
+#   - `docs/` is excluded. docs/superpowers/** holds the specs and plans
+#     of work in progress, which are not edited to match the present and are
+#     deleted once their work lands.
 #   - this file is excluded, because it holds the names on purpose.
 { pkgs }:
 let

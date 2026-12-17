@@ -130,9 +130,9 @@ Accepts and ignores FRAME so this can sit on `after-make-frame-functions'."
 ;; Directional window motion. `C-x o' is fine with two windows and ace-window
 ;; carries it to three or four, but both are "jump to a label" -- neither
 ;; answers "focus the window to the LEFT of this one", which is the motion a
-;; four-window layout actually wants. M-hjkl mirrors GlazeWM's
-;; lwin+hjkl on the Windows side, so one direction habit covers every pane
-;; system on the host. Shifted moves the window rather than the point of view.
+;; four-window layout actually wants. M-hjkl is the vi direction set, so one
+;; direction habit carries over from a tiling window manager. Shifted moves
+;; the window rather than the point of view.
 ;;
 ;; NOT `global-set-key'. A global binding loses to any major mode that claims
 ;; the key, and org-mode claims M-h for `org-mark-element' -- so these would
@@ -310,9 +310,7 @@ path-specific groups from the personal layer.")
 (global-set-key (kbd "M-y") #'consult-yank-pop)
 (global-set-key (kbd "C-c f") #'consult-ripgrep)
 ;; Bookmarks: the built-in binding is C-x r b (register/rectangle family), which
-;; nobody remembers. Bookmarked dirs jump into dirvish. See ~/.config/emacs/bookmarks
-;; — win-desktop / win-downloads point at the Windows-side folders (Desktop is
-;; OneDrive-redirected, hence the unguessable path).
+;; nobody remembers. Bookmarked dirs jump into dirvish. See ~/.config/emacs/bookmarks.
 (global-set-key (kbd "C-c b") #'consult-bookmark)
 (global-set-key (kbd "C-.") #'embark-act)
 (global-set-key (kbd "C-h B") #'embark-bindings)
@@ -546,12 +544,13 @@ path-specific groups from the personal layer.")
   ;; (list org-attach-id-dir) is still wanted. Must precede the autosync call:
   ;; that kicks off a sync immediately.
   (add-to-list 'org-roam-file-exclude-regexp "\\.stversions/")
-  ;; ordo-crew queues (and their archives) live in an agents/ dir under
-  ;; the org tree so they sync and show in the agenda, but they are not notes:
-  ;; 0 nodes and 0 links on 2026-11-19. One archive reached 10 MB / 8k headings
-  ;; and its re-parse in the startup sync outlasted systemd's 90s start timeout,
-  ;; so emacs.service looped timeout->restart. Here, not in personal.el, because
-  ;; personal.el loads after the autosync call below has already synced.
+  ;; An agents/ directory under the roam root holds a large machine-written
+  ;; org tree: files that sync and show in the agenda, but are not notes (0
+  ;; nodes and 0 links on 2026-11-19). One such file reached 10 MB / 8k
+  ;; headings, and its re-parse in the startup sync outlasted systemd's 90s
+  ;; start timeout, so emacs.service looped timeout->restart. Here, not in a
+  ;; consumer file, because consumer files load after the autosync call below
+  ;; has already synced.
   (add-to-list 'org-roam-file-exclude-regexp "\\(?:\\`\\|/\\)agents/")
   (org-roam-db-autosync-mode 1)
   (global-set-key (kbd "C-c n f") #'org-roam-node-find)
@@ -721,18 +720,12 @@ base name, hence the `file-name-nondirectory' before the prefix test."
          ((agenda ""))
          ((org-agenda-files (list (expand-file-name "Dates.org" org-directory)))))))
 
-;; --- Google Docs sync moved to the consumer (2026-09-20) ---
-;; The org <-> Google Docs workflow is host-specific and names the consumer's
-;; own org tree, OAuth credentials and hostname, so it belongs to the consuming
-;; flake rather than to the distribution. It now lives in the consumer's
-;; personal layer, which this file loads LAST (see the bottom).
-
 ;; --- Theme + custom surfaces (files appear as they are implemented) ---
 ;; This list is the DISTRIBUTION's surfaces. Personal ones (weather,
 ;; openrouter cost, the quarterly tracker) moved to the consumer on 2026-09-20;
 ;; they ship in the consumer's personal-lisp layer and load from
 ;; personal.el, which config.el loads LAST at the bottom of this file.
-(dolist (feature '(emanix-theme emanix-modeline emanix-launcher emanix-ordo-chat emanix-prose emanix-web))
+(dolist (feature '(emanix-theme emanix-modeline emanix-launcher emanix-prose emanix-web))
   (require feature nil :no-error))
 ;; Prose rendering — markdown and org files read as documents, not source.
 ;; C-c z toggles back to raw monospace for heavy editing. Chosen 2026-08-17;
@@ -858,11 +851,6 @@ Each cdr is verified to render at the default face's cell width.")
           (plist-put (copy-sequence neomacs-effect-cursor-color-cycle)
                      :enabled nil)))
 
-;; Frame title must ALWAYS contain "emacs": GlazeWM's ignore rule on the
-;; work laptop matches WSLg windows by title to leave the Emacs frame
-;; unmanaged (the default title is bare "%b" once a second frame exists,
-;; which would silently re-enroll Emacs into tiling). Harmless elsewhere.
-(setq frame-title-format '("%b — emacs@" system-name))
 ;; C-c v — flip dark/light. "v" for variant, which is what it flips.
 ;; Lowercase deliberately: checks/welcome-keys.nix extracts `C-[a-z] [a-z?]'
 ;; and its own comment states an uppercase row will not be extracted at all,

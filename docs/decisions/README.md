@@ -4,7 +4,8 @@ One file per decision that needs more room than a code comment can carry: a
 measurement, a rejected alternative, or an incident. The code comment states
 the decision and links here.
 
-This directory is **maintained**, unlike [`../superpowers/`](../superpowers/).
+This directory is **maintained**. [`../superpowers/`](../superpowers/) holds
+specs and plans of work in progress, which are deleted once the work lands.
 If a decision changes, its record changes with it. A record describing a system
 that no longer exists is a bug.
 
@@ -20,7 +21,7 @@ that no longer exists is a bug.
 - Anything a reader needs *while reading the code*. The decision stays in the
   comment; only the working-out moves here.
 - A tutorial, a manual, or a design history. The manual is emanix.net, and
-  `../superpowers/` is the history.
+  git history keeps the specs and plans that landed.
 
 ## Budgets
 

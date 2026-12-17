@@ -15,10 +15,10 @@
 { nixpkgs, home-manager, ewm, agenix, nixpkgsModule, mkHmModule, sharedSpecialArgs, system }:
 { hostName, role, username, hardware ? null, extraModules ? [ ], homeModules ? [ ] }:
 # `role` no longer selects a profile — the roles are gone. emanix ships ONE
-# shape; what a host IS (headless, laptop, WSL) is the consumer's to compose from
+# shape; what a host IS (headless, laptop, virtual machine) is the consumer's to compose from
 # extraModules. `role` survives purely as METADATA: it is set on
 # home-manager.users.<u>.emanix.role below, exported as EMANIX_ROLE by zsh.nix,
-# and branched on by consumers (dotfiles gates pi, claude and syncthing on it).
+# and branched on by consumers (a consumer's dotfiles gate per-host settings on it).
 # A label the distro records and the consumer interprets — not a dispatch.
 let
   # emanix.username is a NixOS-level option (declared in emanix.nix),
@@ -52,8 +52,8 @@ nixpkgs.lib.nixosSystem {
   specialArgs = sharedSpecialArgs // { inherit ewm; };
   modules = [
     ../emanix.nix
-    # mkDefault: NixOS-WSL needs to force this empty (setting the hostname at
-    # activation breaks WSL's systemd user-session bootstrap, NixOS-WSL#888).
+    # mkDefault, so a consumer whose platform sets the hostname itself can
+    # override it.
     { networking.hostName = nixpkgs.lib.mkDefault hostName; }
     emanixCoreModule
     homeModule

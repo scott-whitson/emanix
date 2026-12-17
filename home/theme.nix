@@ -38,7 +38,7 @@ in
     };
 
     role = lib.mkOption {
-      type = lib.types.enum [ "workstation" "server" "wsl" ];
+      type = lib.types.str;
       default = "workstation";
       description = ''
         What shape of emanix box this is. Set by lib/mkHost.nix from its
@@ -47,12 +47,10 @@ in
         It SELECTS NOTHING. profiles/roles/ was deleted on 2026-08-30 — emanix
         ships one shape and the consuming flake composes the rest — so this is
         purely a label the distro records and the consumer interprets. zsh.nix
-        exports it as EMANIX_ROLE, and a consumer can branch on it (a
-        consumer's dotfiles gate the pi agent, Claude settings and syncthing on it).
+        exports it as EMANIX_ROLE, and a consumer can branch on it.
 
-        The enum is kept deliberately: with nothing dispatching on the value, a
-        typo in a consumer's branch would otherwise fail silently as "not that
-        role" rather than as an error.
+        A free string, because the values are the consumer's vocabulary: the
+        distribution names only its default.
 
         Replaced emanix.dotfiles.profile on 2026-08-08, which encoded the same
         fact in a second vocabulary ("desktop" for what this calls
@@ -107,7 +105,7 @@ in
       };
       binDir = lib.mkOption {
         # Null on a host with no consumer checkout. The helper scripts
-        # (dot-theme-set, the firefox and pi wrappers) live in the consumer's
+        # (dot-theme-set, the firefox wrapper) live in the consumer's
         # checkout, because the distro ships no bin/; a consumer that keeps
         # helper scripts sets this. NOT derived from dotfilesPath, which is
         # nullable and defaults null — the distro cannot assume a consumer

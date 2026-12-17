@@ -97,7 +97,7 @@
     # catppuccin theming), and listing it here too put two identical firefox
     # entries in home.packages. Same shape as the mpv/mpv-with-scripts overlap.
   ] ++ [
-    # Fonts — every node: pgtk emacs under WSLg reads nix-profile fonts
+    # Fonts — every node: a pgtk Emacs reads its fonts from the user profile
     #
     # jetbrains-mono is the TYPEFACE (11.9 MiB); symbols-only is JUST the Nerd
     # Font icon glyphs (4.7 MiB), reached by fontconfig fallback. This replaced

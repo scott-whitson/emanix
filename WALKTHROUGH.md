@@ -49,7 +49,7 @@ The division is one rule:
 
 ### There are no roles
 
-An earlier version had three profiles: `workstation`, `server`, and `wsl`. The
+An earlier version had three profiles, one per role. The
 files were deleted on 2026-08-30. Each file held the same modules at the end.
 What the files held was the SHAPE of a machine. A distribution can supply the
 ability to do a thing. A distribution cannot know which machine needs the
@@ -148,7 +148,7 @@ holds the option. `emanix.*` is in this repository.
 | Option | Function |
 | --- | --- |
 | `emanix.username` | The user of the machine |
-| `emanix.role` | The label. `workstation`, `server`, or `wsl` |
+| `emanix.role` | The label, a free string. The default is `workstation` |
 | `emanix.theme` | The name of the palette |
 | `emanix.gui` | The machine has a screen |
 | `emanix.git.userName`, `emanix.git.userEmail` | The git identity |
@@ -168,14 +168,13 @@ flake.nix       the outputs, the composer, and the checks
 home/           the Home Manager tier. home/default.nix is the aggregate
 modules/        the NixOS tier
 emacs/          the Emacs configuration: init.el, config.el, lisp/, test/
-agent-acp/      the adapters between Emacs and a coding agent
 lib/            mkHost, mkDisk, the palettes, and the theme renderer
 installer/      the installer image and the install script
 checks/         the tests of the distribution
 tests/          the shell and Python tests that the checks call
 patches/        the patches for EWM
 templates/      the template that `nix flake init` uses
-docs/           the maintained records (decisions/) and the frozen ones (superpowers/)
+docs/           the maintained records (decisions/) and work in progress (superpowers/)
 ```
 
 ## 7. The theme system
@@ -295,18 +294,17 @@ read a screen.
 
 ## 11. The checks
 
-The command `nix flake check` composes one throwaway machine three times — once
-for each role label — and runs every check below. The three differ only in that
-label: `role` selects no modules, so all three evaluate the same system. What
-they assert is that the enum accepts its three values, that the host evaluates,
-and that the `homeModules` seam is exercised. The checks test the
-distribution against itself. Most read a recorded file. No check reaches a
-network service. The three `role-*` checks compute a derivation path and build
-nothing. `checks/check-index.nix` asserts this table names every check.
+The command `nix flake check` composes one throwaway machine twice — once for
+each of two role labels — and runs every check below. The two differ only in
+that label: `role` selects no modules, so both evaluate the same system. What
+they assert is that the host evaluates, and that the `homeModules` seam is
+exercised. The checks test the distribution against itself. Most read a
+recorded file. No check reaches a network service. The two `role-*` checks
+compute a derivation path and build nothing. `checks/check-index.nix` asserts this table names every check.
 
 | Check | What it finds |
 | --- | --- |
-| `role-workstation`, `role-server`, `role-wsl` | The enum accepts its three values and the host evaluates (all three are one composition — `role` selects no modules); the `homeModules` seam is exercised too |
+| `role-workstation`, `role-server` | The host evaluates under each label (both are one composition — `role` selects no modules); the `homeModules` seam is exercised too |
 | `palette-contrast` | The colors of every palette have enough contrast |
 | `palette-colour` | Every palette fills the 26-slot contract with distinct colours, ordered ramps and a legible cursor; prints each palette's APCA body-text Lc. Gates the au-themes mapping in `lib/au.nix`. See `tests/theme-colour.py` |
 | `template-host` | The template evaluates, with the compositor module, and a host built from the distribution alone names no consumer `bin/` or checkout. The template is the only thing a new user has |
@@ -316,8 +314,6 @@ nothing. `checks/check-index.nix` asserts this table names every check.
 | `prose` | The prose renderer works, including the drawn org table (markdown rendering belongs to `markdown-modern`, which `checks/prose.nix` does not claim) |
 | `web` | The web layer detects templates, picks the right mode, and picks the right formatter |
 | `welcome` | The welcome buffer finds its dismissal marker and its configuration repository, and shows the EWM keys only under EWM. `emanix-ewm.el` configures no output |
-| `ordo-chat-glue` | The ordo chat glue saves only project buffers and shows session and cost |
-| `agent-acp-wrapper` | The adapter runs with a small PATH |
 | `modeline-segments` | The extension point for the consumer works |
 | `ewm-screenshot` | PrintScreen's capture orchestration (slurp, grim, the save/copy choice). An EWM host has `grim` and `slurp` when `emanix.gui` is false |
 | `welcome-keys` | Every key in the welcome text is a real key |
@@ -326,6 +322,7 @@ nothing. `checks/check-index.nix` asserts this table names every check.
 | `decisions-index` | Every decision record is linked from its index |
 | `comment-budget` | No comment block runs past 30 consecutive lines |
 | `iso-no-keys` | No key material and no second path is staged into the installer image |
+| `platform-neutral` | No file outside the history directories names a host platform, and the shared Emacs package list carries none of ordo's dependencies |
 
 The directory `tests/` holds the shell and Python tests. Some are called by a
 check. Four are not, and cannot be: they want a live filesystem, a real
@@ -343,7 +340,7 @@ subprocess, a scratch `$HOME`, or a nested `nix eval`.
 The file `.github/workflows/ci.yml` runs all of them. A cheap job runs on every
 pull request: it evaluates every check with `nix flake check --no-build`, builds
 the one check it names (`retired-names`), and builds no closure. A slow job runs
-on `main` and builds every check, because eight of them build Emacs.
+on `main` and builds every check, because six of them build Emacs.
 
 ## 12. How to change the distribution
 

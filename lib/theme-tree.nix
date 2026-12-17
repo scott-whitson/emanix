@@ -25,17 +25,6 @@ let
       cp ${pkgs.writeText "emacs-overrides.el" t.modus} $out/emacs-overrides.el
       printf '%s\n' ${lib.escapeShellArg t.variant}     > $out/variant
       printf '%s\n' ${lib.escapeShellArg palette.emacsTheme} > $out/emacs-theme
-      # pi's theme JSON is 205 lines of colour logic (variant detection,
-      # light/dark background maps, a think-text ramp). Reused as a script
-      # rather than reimplemented in Nix. gen-pi-theme.py takes the "name"
-      # field from its INPUT file's parent directory, not the output path, so
-      # colors.toml is fed to it from a directory literally named "${name}"
-      # (the store's own emanix-theme-${name} dir has a hash prefix that would
-      # otherwise leak into pi-agent-theme.json's "name").
-      mkdir -p ${name}
-      cp $out/colors.toml ${name}/colors.toml
-      ${pkgs.python3}/bin/python3 ${./gen-pi-theme.py} \
-        ${name}/colors.toml $out/pi-agent-theme.json
     '';
 in
 pkgs.runCommand "emanix-themes" { } (''

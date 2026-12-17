@@ -82,13 +82,12 @@ still loses to a plain definition in a consumer's config. `services.speechd` in
 
 ### 3. Checks are EVALUATED, never built
 
-`role-workstation`, `role-server` and `role-wsl` each compose a throwaway host
+`role-workstation` and `role-server` each compose a throwaway host
 through the real `mkHost` and take its `toplevel.drvPath` under
 `builtins.unsafeDiscardStringContext`; `template-host` does the same with the
-template's module list, including `modules/ewm.nix`. All three role checks
-evaluate the same system — `role` is a label no module reads — so the label is
-what the enum is being asked to accept, and the `homeModules` seam is what the
-composition actually exercises. The derivation is computed;
+template's module list, including `modules/ewm.nix`. Both role checks
+evaluate the same system — `role` is a label no module reads — so the
+`homeModules` seam is what the composition actually exercises. The derivation is computed;
 the closure is never realized. This is deliberate — a workstation closure
 source-compiles EWM, and a check that cannot be run safely on the machine you
 are using is not a check. Do not "fix" it into a build so it can test more.
@@ -211,6 +210,7 @@ description; a `nix store diff-closures` line is.
 - `docs/decisions/` — **maintained.** One record per decision that needs more
   room than a comment can carry: measurements, rejected alternatives, exit
   conditions. If a decision changes, its record changes with it.
-- `docs/superpowers/` — **frozen.** History, not instructions. Do not edit these
-  to match the present; that destroys the record of what was decided and why.
-  `checks/retired-names.nix` exempts them for that reason.
+- `docs/superpowers/` — the specs and plans of work in progress. A spec or plan
+  is deleted once its work has landed; git history keeps it. Until then it is
+  not edited to match the present, and `checks/retired-names.nix` and
+  `checks/platform-neutral.nix` exempt it.

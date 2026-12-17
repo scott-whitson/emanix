@@ -87,22 +87,20 @@ ambiguous. So it is prose now rather than directories.
 
 ```text
 emanix.nix                        # the distribution — the single common core, imported by mkHost
-home/                             # Home Manager tier: theme, emacs, zsh, git, terminal, agent-acp
+home/                             # Home Manager tier: theme, emacs, zsh, git, terminal
 home/default.nix                  # the Home Manager aggregate
 modules/                          # NixOS tier: base, init, firstboot, gpu, firmware, ewm
 emacs/                            # init.el, config.el, fallback.el, lisp/, test/, packages.nix
-agent-acp/                        # the ACP adapter scripts
 lib/mkHost.nix                    # the host composer
 lib/disk.nix                      # mkDisk, for disko layouts a consumer passes in
 lib/{themes,theme-tree}.nix       # palettes, and the rendered runtime theme tree
-lib/gen-pi-theme.py               # renders the pi agent theme into that tree
 installer/                        # ISO module, fresh-emanix-install, emanix-init.sh
 templates/default/                # `nix flake init` host template
 checks/                           # one file per check; `nix flake check` runs them
 tests/                            # shell and python tests the checks call
 patches/                          # ewm patches, applied by modules/ewm.nix
 docs/decisions/                   # maintained: why a value is what it is
-docs/superpowers/                 # frozen design records, never edited to match the present
+docs/superpowers/                 # specs and plans of work in progress, deleted once it lands
 .github/workflows/ci.yml          # static checks on every PR, full flake check on main
 .github/workflows/release.yml     # publishes the installer ISO from a date tag
 CONTRIBUTING.md                   # where a file goes, and the rules that are not obvious
@@ -110,7 +108,7 @@ CONTRIBUTING.md                   # where a file goes, and the rules that are no
 
 ## There are no roles
 
-`profiles/roles/{workstation,server,wsl}.nix` existed until 2026-08-30, selected
+Three `profiles/roles/*.nix` files existed until 2026-08-30, selected
 by `mkHost`'s `role` argument. They were deleted.
 
 By the end they differed in almost nothing: which module file they imported,
@@ -262,12 +260,12 @@ nix flake check --no-build   # the same evaluation, building nothing (what CI's 
 nix build .#emacs            # the distribution's own Emacs, without a host
 ```
 
-`nix flake check` composes a throwaway host three times — once per `role` label,
+`nix flake check` composes a throwaway host twice — once per `role` label,
 through the real `mkHost`, with a stub hardware file and a username that is
-intentionally not the author's — and runs every check. The three differ only in
+intentionally not the author's — and runs every check. The two differ only in
 that label: `role` selects no modules, so what those checks assert is that the
-enum accepts its three values, that the host evaluates, and that the
-`homeModules` seam is exercised. Do not read them as three machines.
+host evaluates and that the `homeModules` seam is exercised. Do not read them
+as two machines.
 [`WALKTHROUGH.md`](WALKTHROUGH.md)
 lists them one row each, and `checks/check-index.nix` asserts that list covers
 every check, because a check nobody can find is a check nobody runs.
@@ -299,5 +297,5 @@ EMACS=$(nix build --no-link --print-out-paths .#emacs)/bin/emacs ./tests/init-gu
 request: the linters, a build-free `nix flake check --no-build`, the retired-name
 check, and the three shell tests `disk-layout.sh`, `installer-modes.sh` and
 `gitconfig-writable.sh`. A slow
-job runs on `main`, builds every check (eight of them build Emacs), and then
+job runs on `main`, builds every check (six of them build Emacs), and then
 runs the init guard.

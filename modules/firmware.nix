@@ -22,7 +22,7 @@
 # naming both options.
 #
 # The cost of the default is roughly 791 MiB of closure (linux-firmware), paid
-# by EVERY emanix host including headless and WSL ones — see the note above
+# by EVERY emanix host, including headless and virtualised ones — see the note above
 # this module's import in emanix.nix.
 { lib, ... }:
 

@@ -29,7 +29,6 @@
     ./packages.nix
     ./xdg.nix
     ./emacs-daemon.nix
-    ./agent-acp.nix
     ./firefox.nix
     ./btop.nix
     ./mpv.nix

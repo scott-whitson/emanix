@@ -22,7 +22,7 @@
 # consumer assembled its own emacsWithPackages from them, so ewm.nix and
 # emacs-daemon.nix carried the same expression twice, differing only in the
 # EWM package. Any change to the base derivation had to be made in both or
-# workstation and WSL hosts quietly got different Emacsen. Callers now pass
+# EWM and non-EWM hosts quietly got different Emacsen. Callers now pass
 # what differs and nothing else.
 { pkgs, ... }:
 let
@@ -41,9 +41,6 @@ let
     corfu
     dirvish
     magit
-    llm
-    async
-    plz # llm's HTTP dep
     # `s' used to sit here as the gdocs dependency. The gdocs workflow moved to
     # dotfiles on 2026-09-20, and the consumer now supplies `s' through
     # emanix.emacs.extraPackages — which is what that seam is for. Removed

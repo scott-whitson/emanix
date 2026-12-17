@@ -23,7 +23,6 @@
 #
 # Automates: preflight -> disko -> inject host key -> nixos-install
 # -> set password -> reboot.
-# Spec: docs/superpowers/specs/2026-09-02-emanix-clean-install-design.md
 set -euo pipefail
 
 # Same figlet `slant' art as the scratch buffer's banner

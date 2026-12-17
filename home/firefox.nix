@@ -12,7 +12,7 @@ let
   activePalette = palettes.${config.emanix.theme} or palettes.catppuccin-mocha;
 in
 {
-  # Gated on emanix.gui, so no browser lands on a headless server or on WSL.
+  # Gated on emanix.gui, so no browser lands on a machine without a screen.
   # programs.firefox installs the package itself, so packages.nix must NOT also list `firefox` —
   # doing both gives two identical firefox entries in home.packages.
   config = lib.mkIf config.emanix.gui {

@@ -160,18 +160,6 @@ init, on the host where init is the desktop."
       (should (equal (car (rassoc (expand-file-name "~/.config/btop/themes/active.theme") links))
                      (expand-file-name "btop.theme" (plist-get plan :dir)))))))
 
-(ert-deftest emanix-theme-plan-links-nothing-of-zellij ()
-  "zellij was retired 2026-09-29; no plan may name its theme tree.
-A leftover generated file from before the retirement must not bring
-the link back, so the fixture creates one."
-  (emanix-theme-test--with-tree
-    (let ((stale (expand-file-name
-                  "~/.local/share/emanix/zellij-themes/available/emanix-dark.kdl")))
-      (make-directory (file-name-directory stale) t)
-      (write-region "leftover\n" nil stale))
-    (let ((links (plist-get (emanix-theme--plan "duskthorn") :links)))
-      (should-not (seq-find (lambda (l) (string-match-p "zellij" (concat (car l) (cdr l)))) links)))))
-
 (ert-deftest emanix-theme-plan-omits-links-whose-source-is-absent ()
   "link_if_present, in plan form.
 ghostty renders per-palette files only where `emanix.gui' is

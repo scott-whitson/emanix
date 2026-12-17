@@ -284,7 +284,7 @@
       # EVALUATED, NEVER BUILT. unsafeDiscardStringContext drops the
       # derivation dependency, so the drvPath is computed (that is the whole
       # point) but no closure is realized. Deliberate: a host that imports
-      # EWM has a closure that source-compiles and can take down a WSL host
+      # EWM has a closure that source-compiles and can take down a small host
       # — a check that cannot be run safely on the machine you have is not a
       # check. The role-* checks import no EWM module; template-host is the
       # one that evaluates modules/ewm.nix.
@@ -320,25 +320,12 @@
         {
           role-workstation = evalRole "workstation";
           role-server = evalRole "server";
-          # Also exercises the homeModules seam, so it cannot silently break.
-          role-wsl = evalRole "wsl";
 
           # The disk layout, diffed against its committed fixtures and
           # structurally asserted, on every flake check rather than whenever
           # someone remembers to run tests/disk-layout.sh. See
           # checks/disk-layout.nix.
           disk-layout = import ./checks/disk-layout.nix { inherit pkgs; };
-
-          # The ACP adapter wrapper. Half of it is decided at evaluation --
-          # which is what puts it in front of a pull request -- by reading the
-          # wrapper's own script text, and the other half still builds and RUNS
-          # it, because executing a script cannot happen at evaluation. The
-          # failure it guards (node resolved through PATH) only appears inside
-          # the systemd-run Emacs daemon. See checks/agent-acp-wrapper.nix.
-          agent-acp-wrapper = import ./checks/agent-acp-wrapper.nix { inherit pkgs; };
-
-          # The ordo chat glue's unit tests. See checks/ordo-chat-glue.nix.
-          ordo-chat-glue = import ./checks/ordo-chat-glue.nix { pkgs = emacsPkgs; };
 
           # The tab-bar status bar's consumer extension point. Nothing in the
           # distribution registers a segment, so this is the only thing that
@@ -438,6 +425,10 @@
           # material can reach the world-readable store through it. Evaluated,
           # not built: see checks/iso-no-keys.nix.
           iso-no-keys = import ./checks/iso-no-keys.nix { inherit pkgs; };
+
+          # No host-platform knowledge outside the history directories, and none of ordo's Emacs dependencies in the shared package list.
+          # See checks/platform-neutral.nix.
+          platform-neutral = import ./checks/platform-neutral.nix { inherit pkgs emacsPkgs; };
         };
 
       # Builder dev shell.

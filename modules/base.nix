@@ -4,13 +4,13 @@
   # os layer — settings shared by every emanix host.
   programs.zsh.enable = true;
 
-  # Docker is on for every host, including WSL, because base.nix already puts
-  # the primary user in the `docker` group unconditionally. It used to be
-  # declared identically in the old desktop and server role modules and NOT in
-  # the WSL role, so a WSL host carried a group grant for a daemon it did not
-  # have. Neither the bootloader nor NetworkManager is set here: a bootloader
-  # is a fact about a machine, and NixOS-WSL manages its own networking, so
-  # both belong to the consuming flake (the template sets them).
+  # Docker is on for every host, because base.nix already puts the primary user
+  # in the `docker` group unconditionally. It used to be declared in only some
+  # of the old role modules, so a host of another role carried a group grant
+  # for a daemon it did not have. Neither the bootloader nor NetworkManager is
+  # set here: a bootloader is a fact about a machine, and how a machine reaches
+  # the network is too, so both belong to the consuming flake (the template
+  # sets them).
   virtualisation.docker.enable = lib.mkDefault true;
 
   users.users.${config.emanix.username} = {
@@ -50,7 +50,7 @@
 
     # Emergency valve. When a build drives free space below min-free, nix
     # collects garbage mid-build until max-free is available again. The daily
-    # timer alone is not enough on a churning host: a WSL host piled up 15.3 GiB of
+    # timer alone is not enough on a churning host: one host piled up 15.3 GiB of
     # dead paths in the 36 hours after its 2026-08-10 GC run.
     min-free = 5368709120; #  5 GiB
     max-free = 21474836480; # 20 GiB

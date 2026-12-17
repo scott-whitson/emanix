@@ -2,8 +2,8 @@
 
 ;; The launcher half of EWM's s-d, portable to non-EWM machines.
 ;; completing-read over XDG desktop entries, launch the pick. Under EWM the
-;; new window becomes a buffer as usual; under WSLg it opens as its own
-;; Wayland window — the launch UX is identical either way.
+;; new window becomes a buffer as usual; under any other compositor it opens
+;; as its own Wayland window — the launch UX is identical either way.
 
 (defun emanix/launcher--entries ()
   "Alist of (NAME . EXEC) from XDG desktop files visible to this profile."
@@ -39,17 +39,7 @@ files once."
            entries)))
   (let* ((exec (cdr (assoc name (or entries (emanix/launcher--entries)))))
          ;; Drop desktop-spec field codes (%u, %F, ...) — we pass no files.
-         (cmd (string-trim (replace-regexp-in-string "%[a-zA-Z]" "" exec)))
-         (process-environment
-          (let ((env (copy-sequence process-environment))
-                (xrd (or (getenv "XDG_RUNTIME_DIR")
-                         (format "/run/user/%d" (user-uid)))))
-            ;; WSLg: the daemon predates the session env; point children at
-            ;; the wayland socket when the var is missing but the socket is up.
-            (when (and (not (getenv "WAYLAND_DISPLAY"))
-                       (file-exists-p (expand-file-name "wayland-0" xrd)))
-              (push "WAYLAND_DISPLAY=wayland-0" env))
-            env)))
+         (cmd (string-trim (replace-regexp-in-string "%[a-zA-Z]" "" exec))))
     (start-process-shell-command name nil cmd)))
 
 (provide 'emanix-launcher)

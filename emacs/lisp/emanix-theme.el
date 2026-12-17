@@ -374,7 +374,7 @@ The plist carries :name, :dir, :variant, :emacs-theme, :links and :gtk.
 
 This is the CONSUMER extension point, and the distribution registers
 none of its own. Side effects for programs emanix does not install --
-the author's pi agent and Claude Code settings, for instance -- belong
+the author's Claude Code settings, for instance -- belong
 here rather than in `emanix/theme-set', which must stay ignorant of
 anything the consumer's own extension declares.
 
