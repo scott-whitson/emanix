@@ -9,6 +9,13 @@
 ;; tests can load it without this file's EWM side effects.
 (require 'emanix-ewm-screenshot)
 
+;; The host clipboard bridge for the nested backend, in its own file for the
+;; same reason.  EWM installs its clipboard functions in `ewm--setup', which
+;; runs after this file loads, so the bridge goes on after it.
+(require 'emanix-ewm-clipboard)
+(advice-add 'ewm--setup :after #'emanix/ewm-clipboard--enable)
+(advice-add 'ewm--teardown :after #'emanix/ewm-clipboard--disable)
+
 (defconst emanix/ewm--retry-delays '("2 sec" "4 sec" "6 sec" "10 sec" "15 sec")
   "Delays at which `emanix/ewm-start-swayidle' and the touchpad are retried.
 The compositor, and the devices it enumerates, are not up when this loads.")
@@ -92,7 +99,8 @@ Idempotent; safe to call from init on every start."
 ;; a poll can be spawned through the ORIGINAL function with no token at all.
 ;; Everything that is not a modeline poll is unchanged, focus-on-launch
 ;; included.
-(defvar emanix/ewm--no-token-process-prefixes '("emanix-modeline-")
+(defvar emanix/ewm--no-token-process-prefixes
+  '("emanix-modeline-" "emanix-clipboard-")
   "Process-name prefixes that must not get an XDG activation token.
 Each entry is matched with `string-prefix-p' against the spawned process's
 name.  A match is spawned directly, skipping the token AND the journal line

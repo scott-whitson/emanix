@@ -32,6 +32,7 @@ else
       -L ${../emacs/lisp} \
       -l ert \
       -l emanix-ewm-screenshot \
+      -l emanix-ewm-clipboard \
       -l ${../emacs/test/emanix-ewm-test.el} \
       -f ert-run-tests-batch-and-exit
     touch $out

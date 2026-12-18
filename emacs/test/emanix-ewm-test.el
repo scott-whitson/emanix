@@ -160,5 +160,42 @@ version built green and asserted nothing."
                (lambda (&rest _) (list (car case) "name"))))
       (should (eq (emanix/ewm--choose-action) (cdr case))))))
 
+
+;;; Host clipboard bridge
+
+(require 'emanix-ewm-clipboard)
+
+(defmacro emanix-ewm-test--host-clipboard (host-text &rest body)
+  "Run BODY nested under host wayland-0 whose clipboard holds HOST-TEXT."
+  (declare (indent 1))
+  `(let ((initial-environment '("WAYLAND_DISPLAY=wayland-0"))
+         (process-environment '("WAYLAND_DISPLAY=wayland-1"))
+         (emanix/ewm-clipboard--last nil)
+         (kill-ring nil))
+     (cl-letf (((symbol-function 'call-process)
+                (lambda (&rest _) (insert ,host-text) 0)))
+       ,@body)))
+
+(ert-deftest emanix-ewm-clipboard-host-only-when-nested ()
+  "The host is the start-up display, and only when EWM serves another one."
+  (let ((initial-environment '("WAYLAND_DISPLAY=wayland-0"))
+        (process-environment '("WAYLAND_DISPLAY=wayland-1")))
+    (should (equal (emanix/ewm-clipboard--host) "wayland-0")))
+  (let ((initial-environment '("TERM=linux"))
+        (process-environment '("WAYLAND_DISPLAY=wayland-1")))
+    (should-not (emanix/ewm-clipboard--host))))
+
+(ert-deftest emanix-ewm-clipboard-paste-returns-new-text-once ()
+  "New host text is returned once; a repeat of it is not."
+  (emanix-ewm-test--host-clipboard "from-host"
+    (should (equal (emanix/ewm-clipboard-paste) "from-host"))
+    (should-not (emanix/ewm-clipboard-paste))))
+
+(ert-deftest emanix-ewm-clipboard-paste-skips-own-kill ()
+  "Text Emacs itself put on the host is not pasted back as new."
+  (emanix-ewm-test--host-clipboard "killed-here"
+    (setq kill-ring '("killed-here"))
+    (should-not (emanix/ewm-clipboard-paste))))
+
 (provide 'emanix-ewm-test)
 ;;; emanix-ewm-test.el ends here
