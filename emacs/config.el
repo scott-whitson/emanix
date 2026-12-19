@@ -702,24 +702,6 @@ base name, hence the `file-name-nondirectory' before the prefix test."
         (tags   . " %i %-12:c")
         (search . " %i %-12:c")))
 
-;; Custom agenda commands:
-;;   C-c a o  → yearly overview (all notable dates this year)
-;;   C-c a m  → month calendar
-;;   C-c a w  → week calendar
-(setq org-agenda-custom-commands
-      '(("o" "Notable dates (year)"
-         ((agenda ""
-                  ((org-agenda-span 365)
-                   (org-agenda-start-day (format-time-string "%Y-01-01"))
-                   (org-deadline-warning-days 0))))
-         ((org-agenda-files (list (expand-file-name "Dates.org" org-directory)))))
-        ("m" "Month calendar"
-         ((agenda "" ((org-agenda-span 'month))))
-         ((org-agenda-files (list (expand-file-name "Dates.org" org-directory)))))
-        ("w" "Week agenda"
-         ((agenda ""))
-         ((org-agenda-files (list (expand-file-name "Dates.org" org-directory)))))))
-
 ;; --- Theme + custom surfaces (files appear as they are implemented) ---
 ;; This list is the DISTRIBUTION's surfaces. Personal ones (weather,
 ;; openrouter cost, the quarterly tracker) moved to the consumer on 2026-09-20;
