@@ -4,14 +4,10 @@
   # os layer — settings shared by every emanix host.
   programs.zsh.enable = true;
 
-  # Docker is on for every host, because base.nix already puts the primary user
-  # in the `docker` group unconditionally. It used to be declared in only some
-  # of the old role modules, so a host of another role carried a group grant
-  # for a daemon it did not have. Neither the bootloader nor NetworkManager is
-  # set here: a bootloader is a fact about a machine, and how a machine reaches
-  # the network is too, so both belong to the consuming flake (the template
-  # sets them).
-  virtualisation.docker.enable = lib.mkDefault true;
+  # Neither the bootloader nor NetworkManager is set here: a bootloader is a
+  # fact about a machine, and how a machine reaches the network is too, so both
+  # belong to the consuming flake (the template sets them). Docker is the same
+  # kind of fact: a consumer that runs containers enables it on that host.
 
   users.users.${config.emanix.username} = {
     isNormalUser = true;

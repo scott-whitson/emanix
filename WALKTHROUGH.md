@@ -81,7 +81,7 @@ modules/    the NixOS tier: the settings of the machine
 
 | Module | Function |
 | --- | --- |
-| `base.nix` | The base system: the user, the shell, Docker, the Nix settings, and garbage collection. It does not set the network |
+| `base.nix` | The base system: the user, the shell, the Nix settings, and garbage collection. It does not set the network |
 | `init.nix` | The `emanix-init` command. The command adopts a generated configuration into a repository |
 | `firstboot.nix` | The first-boot convention |
 | `gpu.nix` | One option for the graphics hardware. The default is `null` |

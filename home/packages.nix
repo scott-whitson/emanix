@@ -6,7 +6,7 @@
   # splices sit exactly where those packages originally were. Reordering (or
   # merging the gui blocks) changes the emanix system drv and forces a
   # rebuild; re-check the toplevel drvPath if you restructure.
-  # System-level packages (Docker, etc.) live in the NixOS layer.
+  # System-level packages live in the NixOS layer.
   home.packages = with pkgs; [
     # CLI essentials
     ripgrep
