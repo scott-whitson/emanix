@@ -397,26 +397,23 @@ path-specific groups from the personal layer.")
    '("<escape>" . ignore)))
 (meow-setup)
 
-;; Terminal and agent buffers start in INSERT (2026-09-11). Neither
-;; `ghostel-mode' nor `ordo-chat-mode' names itself here, so meow walks
-;; `derived-mode-parent' until it lands on `fundamental-mode' — which the
-;; default `meow-mode-state-list' maps to NORMAL. Both therefore opened with
-;; their input keys captured: `j' in a ghostel buffer ran `meow-next' instead
-;; of reaching the shell, and the first keystroke of every Claude prompt was
-;; swallowed. These are buffers you open in order to type into; there is no
-;; case where the first thing wanted is a motion. MOTION state would not fix
-;; it — the keys are still meow's.
+;; Terminal buffers start in INSERT (2026-09-11). `ghostel-mode' does not name
+;; itself here, so meow walks `derived-mode-parent' until it lands on
+;; `fundamental-mode' — which the default `meow-mode-state-list' maps to
+;; NORMAL. The buffer therefore opened with its input keys captured: `j' ran
+;; `meow-next' instead of reaching the shell. A terminal is a buffer you open
+;; in order to type into; there is no case where the first thing wanted is a
+;; motion. MOTION state would not fix it — the keys are still meow's. A
+;; consumer registers its own type-first modes the same way from personal.el.
 ;;
 ;; The cost is ESC in ghostel: `meow-insert-state-keymap' binds it to
 ;; `meow-insert-exit', and a minor-mode map shadows the major-mode one, so it
-;; no longer reaches the TUI (Claude Code's interrupt, vim's normal state,
-;; less's quit). Accepted rather than worked around, because ghostel already
-;; ships the escape hatch: `C-c C-q' (`ghostel-send-next-key') takes the next
-;; event with `read-event', below the keymaps entirely, so `C-c C-q ESC'
-;; delivers a literal ESC whatever meow has bound. ordo's chat buffer has no
-;; such conflict — ESC leaving insert state is what a transcript should do.
-(dolist (mode '(ghostel-mode ordo-chat-mode))
-  (add-to-list 'meow-mode-state-list (cons mode 'insert)))
+;; no longer reaches the TUI (vim's normal state, less's quit). Accepted
+;; rather than worked around, because ghostel already ships the escape hatch:
+;; `C-c C-q' (`ghostel-send-next-key') takes the next event with `read-event',
+;; below the keymaps entirely, so `C-c C-q ESC' delivers a literal ESC
+;; whatever meow has bound.
+(add-to-list 'meow-mode-state-list '(ghostel-mode . insert))
 
 (meow-global-mode 1)
 
