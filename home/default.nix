@@ -32,7 +32,6 @@
     ./firefox.nix
     ./btop.nix
     ./mpv.nix
-    ./yt-dlp.nix
     ./wireplumber.nix
   ];
 
