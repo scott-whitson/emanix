@@ -90,7 +90,7 @@ Idempotent; safe to call from init on every start."
 ;; Wifi no longer forks at all -- it reads sysfs -- and volume moved to its
 ;; own slower timer, so the modeline is quiet now. The mechanism stays because
 ;; the same mistake is one `make-process' away, and because a consumer's own
-;; pollers (cpgw, the fleet aggregator) are the same shape.
+;; pollers are the same shape.
 ;;
 ;; This wraps the injector rather than removing EWM's advice, because EWM
 ;; installs that advice from `ewm-start-module' and would put it back. The

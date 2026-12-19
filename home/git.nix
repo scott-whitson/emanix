@@ -81,7 +81,7 @@
       if [[ ! -v DRY_RUN ]] && [[ ! -e "$HOME/.gitconfig" ]]; then
         # Two printfs: '%s' never expands \t, so a tab written as an argument
         # becomes a literal backslash-t and git rejects the file ("bad config
-        # line 6", whistle 2026-11-06). Only the FORMAT string interprets it.
+        # line 6", observed 2026-11-06). Only the FORMAT string interprets it.
         {
           printf '%s\n' \
             '# Yours: git and anything else is free to write here.' \

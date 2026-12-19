@@ -105,8 +105,8 @@ let
     # characters (it reads '.emacs-31.1-wra'), so match the full command
     # line, never `pkill -x emacs'.
     pkill -u "$USER" -f "bin/emacs --fg-daemon" 2>/dev/null && sleep 1
-    # XKB_DEFAULT_OPTIONS: wlroots reads this when it builds the keymap at
-    # compositor start, so keyboard xkb opts (CapsLock->Control) apply
+    # XKB_DEFAULT_OPTIONS: the compositor reads this when it builds the keymap
+    # at start, so keyboard xkb opts (CapsLock->Control) apply
     # reliably — ewm-input-config's :xkb-options loads too late (after the
     # keymap is already built) to take effect.
     # Launch in the BACKGROUND so the poll below runs WHILE the daemon
@@ -336,7 +336,7 @@ in
   environment = {
     # Launch EWM directly from the tty1 login shell, INSIDE the logind session
     # scope. The shipped systemd user unit runs outside any session and cannot
-    # acquire DRM master without a display manager (verified on zord-old:
+    # acquire DRM master without a display manager (verified on real hardware:
     # direct ewm-launch works, unit path gets EACCES / instant seat drop).
     # LIBSEAT_BACKEND=logind pinned so a stray seatd can never steal the pick.
     # EWM exit/crash ends the login; with autologin on, getty restarts it,
@@ -387,8 +387,8 @@ in
     systemPackages = with pkgs; [
       # hiPrio: programs.ewm's ewm-system ships its own bin/ewm-session, and
       # without it that one wins the buildEnv collision, so the tty1 hook and
-      # whistle's unit run upstream's script (a restarting ewm.service) instead
-      # of this one.
+      # a consumer's own session unit run upstream's script (a restarting
+      # ewm.service) instead of this one.
       (lib.hiPrio ewmSession)
       theEmacs
       brightnessctl
@@ -402,8 +402,8 @@ in
       # renamed to .hm-bak at every activation (the trap ghostty.nix documents).
       swaylock
       swayidle
-      # XWayland — EWM is a wlroots compositor; X11 apps (Steam, etc.)
-      # need this to run under Wayland.
+      # XWayland — EWM is a Wayland compositor (Smithay); X11 apps (Steam,
+      # etc.) need this to run under it.
       xwayland
       # ...and what actually starts it. EWM does not exec Xwayland itself:
       # compositor/src/xwayland/satellite.rs holds the X11 sockets and spawns

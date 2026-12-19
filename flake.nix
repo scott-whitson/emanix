@@ -425,7 +425,9 @@
           # not built: see checks/iso-no-keys.nix.
           iso-no-keys = import ./checks/iso-no-keys.nix { inherit pkgs; };
 
-          # No host-platform knowledge outside the history directories, and none of ordo's Emacs dependencies in the shared package list.
+          # No host-platform knowledge and no consumer host name outside the
+          # history directories, and none of ordo's Emacs dependencies in the
+          # shared package list.
           # See checks/platform-neutral.nix.
           platform-neutral = import ./checks/platform-neutral.nix { inherit pkgs emacsPkgs; };
         };

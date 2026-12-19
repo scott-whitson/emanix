@@ -99,8 +99,8 @@ in
         [[ "$display" == nil ]] && display=
         display=''${display:-$WAYLAND_DISPLAY}
         if [[ -n "$display" ]]; then
-          # Reuse a visible frame instead of paying for a new one: measured on
-          # whistle 2026-10-27, make-frame cost 274 ms cold against 34 ms warm,
+          # Reuse a visible frame instead of paying for a new one: measured
+          # 2026-10-27, make-frame cost 274 ms cold against 34 ms warm,
           # and the cold frame is the whole wait before the first keypress.
           # `framep' is `t' for a tty frame, so the predicate skips tty and
           # invisible frames -- the daemon keeps a stale invisible one.

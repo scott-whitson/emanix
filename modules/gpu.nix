@@ -2,9 +2,9 @@
 #
 # EWM launches from tty1 autologin at boot and loses the DRM-master race
 # against late GPU bring-up, so the driver must be in the INITRD, forced to
-# load. This was verified on zord-old with amdgpu, and the same comment used to
-# be written twice — once per machine — in a personal repo, which is what
-# identified it as a fact about the compositor rather than about a ThinkPad.
+# load. This was verified with amdgpu, and the same comment used to be written
+# twice — once per machine — in a consumer's repo, which is what identified it
+# as a fact about the compositor rather than about one laptop.
 #
 # boot.initrd.kernelModules, not availableKernelModules: the latter only
 # PERMITS a module in the initrd, and nixos-generate-config already writes it.
@@ -13,7 +13,7 @@
 #
 # NixOS tier, not Home Manager: it drives boot.*, which HM cannot reach.
 #
-# amd:   verified (zord-old, and both AMD machines in the author's fleet).
+# amd:   verified on three AMD machines.
 # intel: REASONED, NOT VERIFIED. The DRM-master race is a property of starting
 #        a compositor before userspace has settled, not a property of amdgpu,
 #        and i915 is the equivalent module. Applying a verified mechanism to a

@@ -321,7 +321,7 @@ compute a derivation path and build nothing. `checks/check-index.nix` asserts th
 | `decisions-index` | Every decision record is linked from its index |
 | `comment-budget` | No comment block runs past 30 consecutive lines |
 | `iso-no-keys` | No key material and no second path is staged into the installer image |
-| `platform-neutral` | No file outside the history directories names a host platform, and the shared Emacs package list carries none of ordo's dependencies |
+| `platform-neutral` | No file outside the history directories names a host platform or one of the author's hosts, no `.el` or `.nix` file names an ordo symbol, and the shared Emacs package list carries none of ordo's dependencies |
 
 The directory `tests/` holds the shell and Python tests. Some are called by a
 check. Four are not, and cannot be: they want a live filesystem, a real

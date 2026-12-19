@@ -233,7 +233,7 @@ Set buffer-locally to nil to hand `M-hjkl' back to a major mode.")
 Buffers whose name begins with a space are protected wholesale. By Emacs
 convention those are internal — the minibuffers, ` *server*', encoding
 scratch space — and killing ` *server*' in a daemon takes emacsclient down
-with it, which on this setup means every frame, including tty frames opened over `uplink'.
+with it, which means every frame, including tty frames opened remotely.
 Nothing a user means by \"close my buffers\" lives in that namespace.
 
 NOT VERIFIED: whether EWM represents client windows as buffers on the
@@ -470,8 +470,8 @@ path-specific groups from the personal layer.")
 ;; machinery — completions reach corfu, errors reach flymake, jumps reach xref.
 ;;
 ;; The distribution deliberately names NO language servers. Which server you
-;; run is a per-user editor preference, the same argument that moved nixd,
-;; basedpyright and pi-coding-agent out of packages.nix — and a distro that
+;; run is a per-user editor preference, the same argument that moved nixd
+;; and basedpyright out of packages.nix — and a distro that
 ;; wires eglot to a binary it does not install leaves any consumer without
 ;; that binary staring at a failed connection. eglot's own server-program
 ;; defaults still apply, and the consumer extension point
@@ -726,7 +726,7 @@ base name, hence the `file-name-nondirectory' before the prefix test."
   "Major mode for Markdown, via tree-sitter." t)
 (add-to-list 'auto-mode-alist '("\\.md\\'" . markdown-modern-mode))
 ;; App launcher — the EWM s-d experience on every machine (C-c o works
-;; under EWM too; s-d remains on emanix).
+;; under EWM too, where s-d stays bound).
 (when (fboundp 'emanix/launch-app)
   (global-set-key (kbd "C-c o") #'emanix/launch-app))
 
@@ -738,7 +738,7 @@ base name, hence the `file-name-nondirectory' before the prefix test."
 ;; prompts intercepted via `read-passwd' instead of every character of a sudo
 ;; password landing in `view-lossage' and the recent-keys ring.
 ;;
-;; This did NOT retire ghostty, which is installed on all three hosts and
+;; This did NOT retire ghostty, which is installed on every GUI host and
 ;; remains the answer for shell and build work: it is an independent window
 ;; that survives an Emacs wedge, whereas a ghostel buffer rides Emacs's main
 ;; thread. Buffer terminal and window terminal are different jobs.
@@ -813,8 +813,8 @@ Each cdr is verified to render at the default face's cell width.")
 (add-hook 'ghostel-mode-hook #'emanix/terminal-fix-glyph-widths)
 
 ;; Neomacs ships the cursor color cycle on, at 24 fps. It redraws the frame
-;; 24 times a second for as long as Emacs runs: measured 2026-12-16 on
-;; whistle, it was 300 of 344 frames, and turning it off took the idle
+;; 24 times a second for as long as Emacs runs: measured 2026-12-16, it was
+;; 300 of 344 frames, and turning it off took the idle
 ;; process from 12.5% to 2.7% CPU. Effects take `setopt'; `setq' stores the
 ;; value without telling the renderer. The bound check keeps a GNU Emacs
 ;; fallback loading this file.
