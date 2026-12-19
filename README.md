@@ -296,5 +296,5 @@ EMACS=$(nix build --no-link --print-out-paths .#emacs)/bin/emacs ./tests/init-gu
 request: the linters, a build-free `nix flake check --no-build`, the retired-name
 check, and the three shell tests `disk-layout.sh`, `installer-modes.sh` and
 `gitconfig-writable.sh`. A slow
-job runs on `main`, builds every check (six of them build Emacs), and then
+job runs on `main`, builds every check (five of them build Emacs), and then
 runs the init guard.

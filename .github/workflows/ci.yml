@@ -3,9 +3,9 @@ name: CI
 # emanix's validation used to be entirely voluntary: the README says to run
 # `nix flake check`, and nothing ran it for you. This file is the floor.
 #
-# Two jobs, split by COST. `nix flake check` runs all 21 checks; eleven of
-# them build something, and six of those build Emacs (ewm-screenshot,
-# modeline-segments, prose, theme-switch, web, welcome). The other five that
+# Two jobs, split by COST. `nix flake check` runs all 20 checks; ten of
+# them build something, and five of those build Emacs (ewm-screenshot,
+# modeline-segments, prose, theme-switch, welcome). The other five that
 # build are disk-layout, palette-colour, palette-contrast, palette-freshness
 # and platform-neutral.
 # The remaining ten decide at EVALUATION -- welcome-keys was moved to that

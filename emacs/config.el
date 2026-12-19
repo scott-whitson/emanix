@@ -725,7 +725,7 @@ base name, hence the `file-name-nondirectory' before the prefix test."
 ;; openrouter cost, the quarterly tracker) moved to the consumer on 2026-09-20;
 ;; they ship in the consumer's personal-lisp layer and load from
 ;; personal.el, which config.el loads LAST at the bottom of this file.
-(dolist (feature '(emanix-theme emanix-modeline emanix-launcher emanix-prose emanix-web))
+(dolist (feature '(emanix-theme emanix-modeline emanix-launcher emanix-prose))
   (require feature nil :no-error))
 ;; Prose rendering — markdown and org files read as documents, not source.
 ;; C-c z toggles back to raw monospace for heavy editing. Chosen 2026-08-17;
@@ -746,13 +746,6 @@ base name, hence the `file-name-nondirectory' before the prefix test."
 (autoload 'markdown-modern-mode "markdown-modern"
   "Major mode for Markdown, via tree-sitter." t)
 (add-to-list 'auto-mode-alist '("\\.md\\'" . markdown-modern-mode))
-;; Web languages — Jinja2 templates, HTML and CSS. Jinja2 here is all plain
-;; .html under templates/ dirs, so emanix-web.el picks the mode on path.
-;; Format-on-save is gated on the repo declaring its own djlint/prettier
-;; config: 134 unconfigured templates would otherwise be rewritten wholesale
-;; on first save. See https://emanix.net/docs/keybindings.html for opting a repo in.
-(when (fboundp 'emanix-web-setup)
-  (emanix-web-setup))
 ;; App launcher — the EWM s-d experience on every machine (C-c o works
 ;; under EWM too; s-d remains on emanix).
 (when (fboundp 'emanix/launch-app)

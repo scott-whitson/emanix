@@ -26,7 +26,6 @@
     # Developer tools
     gh
     lazygit
-    nodejs # JS runtime for the web toolchain below
     just
     nixpkgs-fmt
     deadnix
@@ -37,15 +36,6 @@
     # also what the Emacs config drives, so editor and CLI agree.
     python3
     ruff
-
-    # Web toolchain, added 2026-08-20. djlint reformats Jinja2 templates;
-    # prettier does HTML and CSS. Both are what the Emacs config drives, so
-    # editor and CLI agree — the same arrangement as ruff above.
-    #
-    # `prettier`, NOT `nodePackages.prettier`: nodePackages was removed from
-    # nixpkgs and that attribute no longer evaluates.
-    djlint
-    prettier
 
     # Media (CLI)
     ffmpeg

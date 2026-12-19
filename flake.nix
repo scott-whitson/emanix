@@ -394,10 +394,6 @@
           # See checks/hardware-gpu.nix.
           hardware-gpu = import ./checks/hardware-gpu.nix { inherit pkgs mkHost; };
 
-          # The web layer's template detection, mode dispatch and formatter
-          # choice. See checks/web.nix.
-          web = import ./checks/web.nix { pkgs = emacsPkgs; };
-
           # The welcome buffer's dismissal marker, config-repo detection and EWM-key
           # gating, and the rule that emanix-ewm.el configures no output.
           # See checks/welcome.nix.
