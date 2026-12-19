@@ -710,7 +710,7 @@ base name, hence the `file-name-nondirectory' before the prefix test."
       '(("o" "Notable dates (year)"
          ((agenda ""
                   ((org-agenda-span 365)
-                   (org-agenda-start-day "2026-01-01")
+                   (org-agenda-start-day (format-time-string "%Y-01-01"))
                    (org-deadline-warning-days 0))))
          ((org-agenda-files (list (expand-file-name "Dates.org" org-directory)))))
         ("m" "Month calendar"
