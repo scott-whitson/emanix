@@ -24,14 +24,12 @@
   (file-name-concat (or (xdg-user-dir "PICTURES") "~/Pictures") "screenshots")
   "Directory the PrintScreen command saves captures to.
 Only the save choice consults this; a clipboard-only capture never writes here.
-Defaults to the host's OWN pictures directory, which is what keeps a first
-capture from minting a top-level directory the host does not declare: this fleet
-maps pictures onto ~/downloads (emanix's home/xdg.nix) and dot-drift-check
-allows only docs, dotfiles, downloads and projects at $HOME, so a hardcoded
-~/Pictures/screenshots made a stray the moment anyone saved one. Falls back to
-~/Pictures where user-dirs.dirs names no pictures directory, which is what a
-bare `emacs -Q' and every normal system give. A consumer overrides it from
-personal.el."
+Defaults to a screenshots directory under the user's OWN pictures directory,
+as `xdg-user-dir' reports it, so a host that maps pictures somewhere other than
+~/Pictures gets its captures there and a first capture never creates a
+top-level directory the host does not declare. Falls back to ~/Pictures where
+user-dirs.dirs names no pictures directory, which is what a bare `emacs -Q'
+gives. A consumer overrides it from personal.el."
   :type 'directory
   :group 'emanix-screenshot)
 
