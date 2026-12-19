@@ -312,6 +312,7 @@ compute a derivation path and build nothing. `checks/check-index.nix` asserts th
 | `hardware-gpu` | The GPU option reaches the kernel modules |
 | `theme-switch` | The theme switch works |
 | `prose` | The prose renderer works, including the drawn org table (markdown rendering belongs to `markdown-modern`, which `checks/prose.nix` does not claim) |
+| `terminal` | `C-c t` opens ghostel where its library is present, `eat` on a build without native modules, and the built-in `ansi-term` after that |
 | `welcome` | The welcome buffer finds its dismissal marker and its configuration repository, and shows the EWM keys only under EWM. `emanix-ewm.el` configures no output |
 | `modeline-segments` | The extension point for the consumer works |
 | `ewm-screenshot` | PrintScreen's capture orchestration (slurp, grim, the save/copy choice). An EWM host has `grim` and `slurp` when `emanix.gui` is false |
@@ -339,7 +340,7 @@ subprocess, a scratch `$HOME`, or a nested `nix eval`.
 The file `.github/workflows/ci.yml` runs all of them. A cheap job runs on every
 pull request: it evaluates every check with `nix flake check --no-build`, builds
 the one check it names (`retired-names`), and builds no closure. A slow job runs
-on `main` and builds every check, because five of them build Emacs.
+on `main` and builds every check, because six of them build Emacs.
 
 ## 12. How to change the distribution
 

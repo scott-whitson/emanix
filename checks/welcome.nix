@@ -1,7 +1,8 @@
 # The welcome buffer's unit tests: where the dismissal marker lives, how the
 # config repo is detected, and which keys it shows with and without EWM.
-# emanix-welcome.el requires nothing, so a plain batch Emacs runs it. The claims
-# the buffer makes about key bindings are a different guard: see
+# emanix-welcome.el requires nothing, so a plain batch Emacs runs it; the test
+# for the terminal row loads emanix-terminal.el from the same directory. The
+# claims the buffer makes about key bindings are a different guard: see
 # checks/welcome-keys.nix.
 #
 # It also holds the other half of the same rule, that the distribution states

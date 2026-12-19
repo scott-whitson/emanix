@@ -1,5 +1,6 @@
 ;;; emanix-welcome-test.el --- ERT tests -*- lexical-binding: t; -*-
 (require 'ert)
+(require 'cl-lib)
 (require 'emanix-welcome)
 
 (ert-deftest emanix-welcome-dismissed-file-honours-xdg ()
@@ -129,5 +130,24 @@ The keys that are bound on every host are still shown."
   (let ((text (emanix-welcome-test--render t)))
     (should (string-match-p "s-<return>" text))
     (should (string-match-p "C-c t" text))))
+
+(ert-deftest emanix-welcome-names-the-terminal-the-key-opens ()
+  "The C-c t row names the backend the key runs, on both layouts.
+A build without ghostel must not advertise ghostel."
+  (require 'emanix-terminal)
+  (dolist (ewm '(nil t))
+    (dolist (backend '(ghostel eat ansi-term))
+      (cl-letf (((symbol-function 'emanix/terminal-backend) (lambda () backend)))
+        (let ((text (emanix-welcome-test--render ewm)))
+          (should (string-match-p
+                   (format "C-c t   %s$" (regexp-quote (symbol-name backend)))
+                   text))
+          (unless (eq backend 'ghostel)
+            (should-not (string-match-p "ghostel" text))))))))
+
+(ert-deftest emanix-welcome-terminal-name-without-the-chooser ()
+  "Without emanix-terminal loaded the row still renders, generically."
+  (cl-letf (((symbol-function 'emanix/terminal-backend) nil))
+    (should (equal "terminal" (emanix-welcome--terminal-name)))))
 
 ;;; emanix-welcome-test.el ends here

@@ -394,6 +394,10 @@
           # See checks/hardware-gpu.nix.
           hardware-gpu = import ./checks/hardware-gpu.nix { inherit pkgs mkHost; };
 
+          # Which terminal C-c t opens on a build with and without ghostel.
+          # See checks/terminal.nix.
+          terminal = import ./checks/terminal.nix { pkgs = emacsPkgs; };
+
           # The welcome buffer's dismissal marker, config-repo detection and EWM-key
           # gating, and the rule that emanix-ewm.el configures no output.
           # See checks/welcome.nix.

@@ -130,12 +130,18 @@ in
   #
   # Named rather than detected: the header is the only reason ghostel is
   # dropped, and a silent filter would hide a second one appearing.
+  #
+  # A build without ghostel gets eat, a terminal in pure elisp, so `C-c t`
+  # (lisp/emanix-terminal.el) still opens one. `epkgs ? eat` because a package
+  # set without it must cost the better fallback and not the build: the key
+  # then ends at the built-in ansi-term.
   mkEmacs = { base, extraPackages ? (_: [ ]), nativeModules ? true }:
     (pkgs.emacsPackagesFor base).emacsWithPackages
       (epkgs:
         builtins.filter
           (p: nativeModules || !(builtins.elem (p.pname or "") [ "ghostel" ]))
           (list epkgs)
+        ++ pkgs.lib.optionals (!nativeModules && epkgs ? eat) [ epkgs.eat ]
         ++ extraPackages epkgs);
 
 }

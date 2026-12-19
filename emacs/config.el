@@ -405,6 +405,8 @@ path-specific groups from the personal layer.")
 ;; in order to type into; there is no case where the first thing wanted is a
 ;; motion. MOTION state would not fix it — the keys are still meow's. A
 ;; consumer registers its own type-first modes the same way from personal.el.
+;; `eat-mode' and `term-mode' are the terminals `C-c t' opens on a build
+;; without ghostel (lisp/emanix-terminal.el), and get the same state.
 ;;
 ;; The cost is ESC in ghostel: `meow-insert-state-keymap' binds it to
 ;; `meow-insert-exit', and a minor-mode map shadows the major-mode one, so it
@@ -413,7 +415,8 @@ path-specific groups from the personal layer.")
 ;; `C-c C-q' (`ghostel-send-next-key') takes the next event with `read-event',
 ;; below the keymaps entirely, so `C-c C-q ESC' delivers a literal ESC
 ;; whatever meow has bound.
-(add-to-list 'meow-mode-state-list '(ghostel-mode . insert))
+(dolist (mode '(ghostel-mode eat-mode term-mode))
+  (add-to-list 'meow-mode-state-list (cons mode 'insert)))
 
 (meow-global-mode 1)
 
@@ -704,7 +707,7 @@ base name, hence the `file-name-nondirectory' before the prefix test."
 ;; openrouter cost, the quarterly tracker) moved to the consumer on 2026-09-20;
 ;; they ship in the consumer's personal-lisp layer and load from
 ;; personal.el, which config.el loads LAST at the bottom of this file.
-(dolist (feature '(emanix-theme emanix-modeline emanix-launcher emanix-prose))
+(dolist (feature '(emanix-theme emanix-modeline emanix-launcher emanix-prose emanix-terminal))
   (require feature nil :no-error))
 ;; Prose rendering — markdown and org files read as documents, not source.
 ;; C-c z toggles back to raw monospace for heavy editing. Chosen 2026-08-17;
@@ -757,7 +760,13 @@ base name, hence the `file-name-nondirectory' before the prefix test."
 ;; separate process in a separate window, so it survives the Emacs wedge that
 ;; would take any in-Emacs terminal down with it.
 (autoload 'ghostel "ghostel" "Open a ghostel terminal buffer." t)
-(global-set-key (kbd "C-c t") #'ghostel)
+(autoload 'eat "eat" "Open an eat terminal buffer." t)
+;; ghostel is absent from an Emacs that cannot build a native module (see
+;; `nativeModules' in emacs/packages.nix), which ships eat in its place. So the
+;; key runs `emanix/terminal', which opens ghostel where its library is found,
+;; else eat, else the built-in `ansi-term'. The guard keeps the key on ghostel
+;; if lisp/emanix-terminal.el failed to load.
+(global-set-key (kbd "C-c t") (if (fboundp 'emanix/terminal) #'emanix/terminal #'ghostel))
 
 ;; Keep TUI symbols on the character grid (Claude Code, 2026-08-04).
 ;; Measured against the 9px cell of JetBrainsMono Nerd Font, Claude Code emits

@@ -84,6 +84,18 @@ machines it exists for.  CANDIDATES defaults to
         (async-shell-command "emanix-init" "*emanix-init*")
       (message "emanix: emanix-init is not on PATH"))))
 
+(declare-function emanix/terminal-backend "emanix-terminal")
+
+(defun emanix-welcome--terminal-name ()
+  "Name what `C-c t' opens on this build: ghostel, eat or ansi-term.
+Asked of lisp/emanix-terminal.el, which is what the key runs, so the buffer
+cannot advertise a terminal this Emacs does not have.  That file is not
+required here -- this one requires nothing -- so without it the row says
+only \"terminal\"."
+  (if (fboundp 'emanix/terminal-backend)
+      (symbol-name (emanix/terminal-backend))
+    "terminal"))
+
 ;;;###autoload
 (defun emanix-welcome ()
   "Show the emanix orientation buffer."
@@ -100,12 +112,14 @@ machines it exists for.  CANDIDATES defaults to
             (progn
               (insert "Emanix — Emacs is the desktop.\n\n")
               (insert "  s-<return>   terminal\n")
-              (insert "  s-1 … s-9    frame slots       C-c t   ghostel\n")
+              (insert (format "  s-1 … s-9    frame slots       C-c t   %s\n"
+                              (emanix-welcome--terminal-name)))
               (insert "  s-d          app launcher      C-x g   magit\n")
               (insert "  s-arrows     move focus        C-c z   prose mode\n")
               (insert "                                 C-c v   toggle dark / light\n\n"))
           (insert "Emanix\n\n")
-          (insert "  C-c o   app launcher      C-c t   ghostel\n")
+          (insert (format "  C-c o   app launcher      C-c t   %s\n"
+                          (emanix-welcome--terminal-name)))
           (insert "  C-x g   magit             C-c z   prose mode\n")
           (insert "  C-c v   toggle dark / light\n\n"))
         (if repo
