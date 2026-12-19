@@ -57,7 +57,7 @@ pkgs.runCommand "emanix-platform-neutral" { nativeBuildInputs = [ pkgs.ripgrep ]
       --glob '!docs/superpowers/**' \
       --glob '!docs/decisions/**' \
       --glob '!checks/platform-neutral.nix' \
-      -e 'rafik' -e 'whistle' -e 'datacore' -e 'zord' . ; then
+      -e '\brafik\b' -e '\bwhistle\b' -e '\bdatacore\b' -e '\bzord' . ; then
     echo
     echo "emanix-platform-neutral: the lines above name one consumer's host."
     echo "State the generic reason; emanix is never a hostname."

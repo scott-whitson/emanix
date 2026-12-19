@@ -11,5 +11,8 @@ pkgs.runCommand "emanix-terminal-tests" { } ''
     -l ert \
     -l ${../emacs/test/emanix-terminal-test.el} \
     -f ert-run-tests-batch-and-exit
+  # The key itself: bound to `ghostel' it is dead wherever ghostel is filtered.
+  grep -q 'C-c t.*emanix/terminal' ${../emacs/config.el} \
+    || { echo "config.el does not bind C-c t to emanix/terminal" >&2; exit 1; }
   touch $out
 ''

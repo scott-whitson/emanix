@@ -1,4 +1,4 @@
-_:
+{ lib, ... }:
 
 {
   xdg = {
@@ -11,7 +11,10 @@ _:
     # different layout sets `xdg.userDirs.<name>` in its own flake.
     userDirs = {
       enable = true;
-      createDirectories = true;
+      # Off: the defaults would mint ~/Desktop, ~/Projects and the rest in every
+      # home, beside the lower-case ~/projects the template uses. A consumer
+      # that sets its own layout turns this on.
+      createDirectories = lib.mkDefault false;
       setSessionVariables = true;
     };
   };

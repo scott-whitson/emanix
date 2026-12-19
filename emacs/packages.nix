@@ -141,7 +141,7 @@ in
         builtins.filter
           (p: nativeModules || !(builtins.elem (p.pname or "") [ "ghostel" ]))
           (list epkgs)
-        ++ pkgs.lib.optionals (!nativeModules && epkgs ? eat) [ epkgs.eat ]
+        ++ pkgs.lib.optionals (!nativeModules) [ epkgs.eat ]
         ++ extraPackages epkgs);
 
 }
