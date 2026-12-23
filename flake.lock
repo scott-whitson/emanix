@@ -85,15 +85,15 @@
         ]
       },
       "locked": {
-        "lastModified": 1797532607,
-        "narHash": "sha256-JmWp1D/hkZWJZaYt63sATHcNyGa3UAljCaxhHaZCMjo=",
-        "rev": "1dac648c0b266ee41be121d163e9fded603633b8",
+        "lastModified": 1797816821,
+        "narHash": "sha256-Yw7NuqZC4RWkvzoqABbhZuO7JrJHfVMqgcOPWmfU0Q4=",
+        "rev": "26677c013ccd1b0485421542a8f42b99ad0e5f9a",
         "type": "tarball",
-        "url": "https://codeberg.org/api/v1/repos/scott-whitson/ewm/archive/1dac648c0b266ee41be121d163e9fded603633b8.tar.gz"
+        "url": "https://codeberg.org/api/v1/repos/scott-whitson/ewm/archive/26677c013ccd1b0485421542a8f42b99ad0e5f9a.tar.gz"
       },
       "original": {
         "type": "tarball",
-        "url": "https://codeberg.org/scott-whitson/ewm/archive/nested-backend.tar.gz"
+        "url": "https://codeberg.org/scott-whitson/ewm/archive/emanix-nested.tar.gz"
       }
     },
     "flake-parts": {

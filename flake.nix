@@ -18,12 +18,12 @@
       inputs.nixpkgs-stable.follows = "nixpkgs";
     };
     ewm = {
-      # The owner's fork, branch nested-backend: upstream EWM plus the nested
+      # The owner's fork, branch emanix-nested: upstream EWM plus the nested
       # Wayland-client backend, which runs EWM as a window inside another
       # compositor when one already serves the process. That is how a host
       # without a DRM device runs EWM at all. The branch also carries every
       # other change emanix needs in EWM. See docs/decisions/ewm-patches.md.
-      url = "https://codeberg.org/scott-whitson/ewm/archive/nested-backend.tar.gz";
+      url = "https://codeberg.org/scott-whitson/ewm/archive/emanix-nested.tar.gz";
       # Followed like the rest, and it costs nothing to evaluation: modules/
       # ewm.nix consumes this input as a PATH -- `imports = [ "${ewm}/nix/
       # service.nix" ]' -- and nix/service.nix is a plain NixOS module taking

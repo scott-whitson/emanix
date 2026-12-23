@@ -13,7 +13,7 @@ let
     libdisplay-info_0_3 = prev.libdisplay-info_0_3 or prev.libdisplay-info;
   });
 
-  # Built here rather than from programs.ewm.ewmPackage's default: that default
+  # Built here rather than from programs.ewm.package's default: that default
   # is a `pkgs.callPackage` against the module's own pkgs, and default.nix takes
   # the library via `inherit (pkgs)`, so there is no per-package seam to
   # override — the scoped pkgs has to go in at the call.
@@ -304,7 +304,7 @@ in
     # build ewm-core against the unscoped libdisplay-info. Today the default is
     # only ever an option default and laziness keeps it unbuilt, but that is a
     # property of service.nix's current internals, not a guarantee.
-    ewmPackage = ewmPkg;
+    package = ewmPkg;
 
     # Point EWM at our Emacs config in the emanix checkout.
     # ~/.config/emacs is populated by home-manager in both liveElisp modes

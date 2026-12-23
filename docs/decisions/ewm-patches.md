@@ -1,7 +1,7 @@
 # The EWM patches
 
 emanix applies no patches to EWM. Every change it needs is a commit on the
-owner's fork branch `nested-backend`, which `flake.nix` names as the input.
+owner's fork branch `emanix-nested`, which `flake.nix` names as the input.
 Three of those commits were patches in `patches/` until 2026-12-17; the
 sections below keep each one's reason and exit condition, and each commit is
 dropped from the branch when its condition is met.
@@ -9,7 +9,7 @@ dropped from the branch when its condition is met.
 ## The input is the owner's fork
 
 `flake.nix` takes EWM from `codeberg.org/scott-whitson/ewm`, branch
-`nested-backend`, not from upstream. That branch is upstream plus the nested
+`emanix-nested`, not from upstream. That branch is upstream plus the nested
 backend: EWM runs as a window inside another Wayland compositor when one
 already serves the process, which is the only way a host without a DRM device
 runs it, and the only safe way inside a running desktop. It takes Smithay from
@@ -150,7 +150,7 @@ before the lock is moved.
 
 ## If a patch is ever needed again
 
-Prefer a commit on `nested-backend`. A patch applied in emanix has to be
+Prefer a commit on `emanix-nested`. A patch applied in emanix has to be
 applied to `ewm-core`'s source inside its own derivation, through
 `overrideAttrs`, and never to a copy of the tree with `pkgs.applyPatches`:
 that returns a derivation, importing `nix/default.nix` from it is
