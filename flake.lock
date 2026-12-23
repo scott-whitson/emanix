@@ -152,16 +152,15 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1797963853,
-        "narHash": "sha256-Qs0BXWwFRrWNCMqn4mZX9ZIWMMtkZWLxPFbSBKfjrlo=",
-        "owner": "scott-whitson",
+        "lastModified": 1797977774,
+        "narHash": "sha256-8p1iXQwoKi5ME34GSgU+epAanlA+iKF3l3xvbb0FjFY=",
+        "owner": "eval-exec",
         "repo": "neomacs",
-        "rev": "b8e408597cd44d92179f2cdd79339d6dc6dd095b",
+        "rev": "49ffa22cd2ac5c9c08d73846149fa151a70c0238",
         "type": "github"
       },
       "original": {
-        "owner": "scott-whitson",
-        "ref": "emanix-late-gui",
+        "owner": "eval-exec",
         "repo": "neomacs",
         "type": "github"
       }
@@ -273,11 +272,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1789630063,
-        "narHash": "sha256-hulcXtNnQVDTPXiC8dQpTX3FPHxklIfX7Cx2kd2GDrM=",
+        "lastModified": 1797267994,
+        "narHash": "sha256-pE17kWMafXLEPPWqnKJI7JBbLxuxdnA8SSkUrhmpEcs=",
         "owner": "oxalica",
         "repo": "rust-overlay",
-        "rev": "a1d497a9415999853809ba22a7959b1c36dc6554",
+        "rev": "4740c1e9f7ac4f135d7944780e1e891f5605a9cd",
         "type": "github"
       },
       "original": {

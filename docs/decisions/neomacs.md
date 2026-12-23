@@ -144,25 +144,18 @@ revision, and following ours would force an expensive source rebuild. `nixpkgs`
 and `home-manager` DO follow, like every other input, so flake.lock gains no
 second node for either.
 
-## The input is the owner's fork
+## The input is upstream
 
-`flake.nix` takes Neomacs from `github.com/scott-whitson/neomacs`, branch
-`emanix-late-gui`: an upstream revision with the late-connection series
-committed on top. Until 2026-12-17 the series was
-`patches/neomacs-late-gui-connection.patch`, applied in `emacs/neomacs.nix` on
-top of upstream `a2c0f4e`. The branch was checked against it before the patch
-was deleted: `a2c0f4e` with the patch applied has the same tree as the branch.
+`flake.nix` takes Neomacs from `github:eval-exec/neomacs`. Until 2026-12-23 it
+took the owner's fork, branch `emanix-late-gui`: an upstream revision with the
+late-connection series committed on top. That series merged upstream as #991
+and #1205. The fork branch also carried a fix that frees killed buffers in
+automatic collections; upstream fixed the same fault in #1211.
 
-`nix flake lock --update-input neomacs` follows the branch, so it moves only
-when the branch does. To move to a newer upstream, rebase `emanix-late-gui`
-onto it and push. The branch `late-gui-connection` backs upstream PR #991 and
-is a different branch.
+`nix flake update neomacs` moves the input to the current upstream `main`.
 
 ## Exit conditions
 
-- **The Neomacs series lands upstream.** The input goes back to
-  `github:eval-exec/neomacs`. Until then the fork branch is what makes the EWM
-  combination work.
 - **Neomacs closes the mutation-path gap** above. The table here is then a
   straightforward win rather than a trade.
 - **nixpkgs gains `neomacs`.** The input, the overlay application in

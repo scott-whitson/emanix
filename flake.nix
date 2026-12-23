@@ -77,10 +77,10 @@
     # distribution because a consumer that must name a variant cannot add one.
     # See docs/decisions/neomacs.md for the EWM incompatibility and the pins.
     neomacs = {
-      # The owner's fork, branch emanix-late-gui: upstream plus the
-      # late-connection series that lets an EWM daemon open its graphical
-      # connection after startup. See docs/decisions/neomacs.md.
-      url = "github:scott-whitson/neomacs/emanix-late-gui";
+      # Upstream. The late-connection series that lets an EWM daemon open its
+      # graphical connection after startup merged there as #991 and #1205.
+      # See docs/decisions/neomacs.md.
+      url = "github:eval-exec/neomacs";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.home-manager.follows = "home-manager";
     };

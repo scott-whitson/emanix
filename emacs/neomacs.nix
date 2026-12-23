@@ -8,8 +8,8 @@
 # the compositor up inside it, and the first graphical frame opens the
 # connection. See docs/decisions/neomacs.md.
 #
-# That path is not upstream yet. flake.nix takes Neomacs from the owner's fork,
-# branch emanix-late-gui: an upstream revision plus the late-connection series.
+# That path is upstream since eval-exec/neomacs#991 and #1205, and flake.nix
+# takes Neomacs from there.
 { pkgs, neomacs, ... }:
 
 let
