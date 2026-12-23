@@ -144,7 +144,7 @@ let
     done
     env LIBSEAT_BACKEND=logind XKB_DEFAULT_OPTIONS=ctrl:nocaps \
       NEOMACS_LOG_FILE="$_ewm_log_dir/neomacs.log" \
-      /run/current-system/sw/bin/ewm-launch >"$_ewm_log_dir/session.log" 2>&1 &
+      /run/current-system/sw/bin/ewm >"$_ewm_log_dir/session.log" 2>&1 &
     _ewm_launcher=$!
     # Wait for the daemon rather than sleeping a fixed time: a cold first
     # boot is the slowest the machine will ever be, and a fixed sleep
@@ -296,6 +296,17 @@ in
   # instead of relaunching — which is the behaviour a server should have.
   services.getty.autologinUser = lib.mkDefault null;
 
+  # The login snippet below starts the session through this launcher by path.
+  # EWM renamed it once (ewm-launch became ewm) and the session then died at
+  # every login with nothing in the logs. A missing launcher now fails the
+  # system build.
+  system.systemBuilderCommands = ''
+    test -x "$out/sw/bin/ewm" || {
+      echo "emanix: the EWM launcher $out/sw/bin/ewm is missing" >&2
+      exit 1
+    }
+  '';
+
   programs.ewm = {
     enable = true;
     emacsPackage = theEmacs;
@@ -337,7 +348,7 @@ in
     # Launch EWM directly from the tty1 login shell, INSIDE the logind session
     # scope. The shipped systemd user unit runs outside any session and cannot
     # acquire DRM master without a display manager (verified on real hardware:
-    # direct ewm-launch works, unit path gets EACCES / instant seat drop).
+    # the direct launcher works, unit path gets EACCES / instant seat drop).
     # LIBSEAT_BACKEND=logind pinned so a stray seatd can never steal the pick.
     # EWM exit/crash ends the login; with autologin on, getty restarts it,
     # otherwise the login prompt returns.
@@ -361,7 +372,7 @@ in
     # and the desktop had been running the wrong colours. NixOS's
     # environment.sessionVariables works because of WHERE NixOS puts it: into
     # environment.variables -> /etc/set-environment, which /etc/zshenv sources
-    # before the /etc/zprofile snippet that runs ewm-launch.
+    # before the /etc/zprofile snippet that runs the launcher.
     #
     # The list itself is in lib/emanix-env.nix, shared with the two Home Manager
     # surfaces — which this third copy had already drifted from: it was missing
