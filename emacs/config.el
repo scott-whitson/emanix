@@ -55,6 +55,27 @@
 ;; --- Basics ---
 (set-face-attribute 'default nil :family "JetBrains Mono" :height 110)
 
+;; ponytail: works around a Neomacs fault, and goes when Neomacs fixes it.
+;; The first graphical frame a daemon makes is seeded with the backend's
+;; fallback font (DejaVu Sans Mono, 13px), and the default face set above never
+;; reopens that frame's font. Later frames are right. Setting the face on the
+;; frame reopens the font, but only once the frame has been drawn: in
+;; `after-make-frame-functions' itself the face still reads as correct, so the
+;; call is a no-op there and the fallback returns at the first redisplay. Hence
+;; the zero-delay timer. Measured 2026-12-23 on Neomacs 49ffa22.
+(defun emanix/reopen-frame-font (frame)
+  "Give FRAME the default face's font when Neomacs left it on the fallback."
+  (when (and (frame-live-p frame)
+             (eq (framep frame) 'neo)
+             (not (equal (face-attribute 'default :family frame)
+                         (face-attribute 'default :family t))))
+    (set-face-attribute 'default frame
+                        :family (face-attribute 'default :family t)
+                        :height (face-attribute 'default :height t))))
+
+(add-hook 'after-make-frame-functions
+          (lambda (frame) (run-at-time 0 nil #'emanix/reopen-frame-font frame)))
+
 ;; Symbol coverage, in two halves, because the two halves fail differently: TUI
 ;; symbols are ordinary Unicode and fontconfig fallback finds them, while the top
 ;; bar's Nerd Font ICON glyphs sit in Private Use Areas that fallback does not
