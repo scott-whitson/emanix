@@ -38,7 +38,7 @@
   "Family used for headings."
   :type 'string :group 'emanix-prose)
 
-(defcustom emanix-prose-mono-font "JetBrains Mono"
+(defcustom emanix-prose-mono-font "IBM Plex Mono"
   "Monospace family for code, tables and blocks."
   :type 'string :group 'emanix-prose)
 

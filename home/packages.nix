@@ -93,8 +93,10 @@
     # Font icon glyphs (4.7 MiB), reached by fontconfig fallback. This replaced
     # nerd-fonts.jetbrains-mono, which is the same typeface with the icons
     # patched into every weight and style — 222.5 MiB for the identical
-    # rendering. emacs/config.el asks for "JetBrains Mono" accordingly; asking
-    # for "JetBrainsMono Nerd Font" here would find nothing.
+    # rendering. home/ghostty.nix asks for "JetBrains Mono" accordingly; asking
+    # for "JetBrainsMono Nerd Font" there would find nothing. Emacs also falls
+    # back to it for ◀ ▶ ■ ● □ ✗, which IBM Plex Mono lacks and the terminal
+    # glyph substitutions in emacs/config.el draw at cell width.
     jetbrains-mono
     nerd-fonts.symbols-only
     # Symbol fallback for TUIs in ghostel (Claude Code's ⏵ ⏸ ⏺). No JetBrains
@@ -107,16 +109,18 @@
     noto-fonts
     # Prose faces for emanix-prose-mode (markdown/org rendered as documents).
     # Plex Serif for body, Plex Sans for headings — a designed companion to
-    # a monospace, so it sits next to JetBrainsMono code blocks without
+    # a monospace, so it sits next to Plex Mono code blocks without
     # clashing.  Serif body with sans headings is the usual pairing for prose:
     # the serif is the easier of the two to read at a column width.
     #
     # The Latin sub-families ONLY, never the bare `ibm-plex' meta-package:
     # that one joins every script family and closes over 334 MB (Chinese SC
     # 118, Chinese TC 77, Japanese 76, Korean 27, plus Arabic/Devanagari/
-    # Hebrew/Thai/Condensed/Math/Mono). These two are the identical OTFs the
-    # meta-package symlinks to, at 11.1 MB the pair.
+    # Hebrew/Thai/Condensed/Math/Mono). These are the identical OTFs the
+    # meta-package symlinks to; Sans and Serif are 11.1 MB the pair.
     ibm-plex.sans
     ibm-plex.serif
+    # The default face in emacs/config.el.
+    ibm-plex.mono
   ];
 }

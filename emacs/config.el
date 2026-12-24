@@ -53,7 +53,7 @@
 (load custom-file :no-error)
 
 ;; --- Basics ---
-(set-face-attribute 'default nil :family "JetBrains Mono" :height 110)
+(set-face-attribute 'default nil :family "IBM Plex Mono" :height 110)
 
 ;; ponytail: works around a Neomacs fault, and goes when Neomacs fixes it.
 ;; The first graphical frame a daemon makes is seeded with the backend's
