@@ -59,22 +59,25 @@
 ;; The first graphical frame a daemon makes is seeded with the backend's
 ;; fallback font (DejaVu Sans Mono, 13px), and the default face set above never
 ;; reopens that frame's font. Later frames are right. Setting the face on the
-;; frame reopens the font, but only once the frame has been drawn: in
-;; `after-make-frame-functions' itself the face still reads as correct, so the
-;; call is a no-op there and the fallback returns at the first redisplay. Hence
-;; the zero-delay timer. Measured 2026-12-23 on Neomacs 49ffa22.
-(defun emanix/reopen-frame-font (frame)
-  "Give FRAME the default face's font when Neomacs left it on the fallback."
-  (when (and (frame-live-p frame)
-             (eq (framep frame) 'neo)
-             (not (equal (face-attribute 'default :family frame)
-                         (face-attribute 'default :family t))))
-    (set-face-attribute 'default frame
-                        :family (face-attribute 'default :family t)
-                        :height (face-attribute 'default :height t))))
+;; frame reopens the font, but only once the frame has been drawn: until then
+;; the face still reads as correct and the call is a no-op, and the fallback
+;; shows at the first redisplay. At login that redisplay comes well after
+;; `after-make-frame-functions' and after a zero-delay timer, so poll for it,
+;; 0.2 s apart for at most 10 s. Measured 2026-12-24 on Neomacs 49ffa22.
+(defun emanix/reopen-frame-font (frame tries)
+  "Give FRAME the default face's font once Neomacs shows it on the fallback.
+Look again in 0.2 s, TRIES more times, while the frame still reads as correct."
+  (when (and (frame-live-p frame) (eq (framep frame) 'neo))
+    (if (equal (face-attribute 'default :family frame)
+               (face-attribute 'default :family t))
+        (when (> tries 0)
+          (run-at-time 0.2 nil #'emanix/reopen-frame-font frame (1- tries)))
+      (set-face-attribute 'default frame
+                          :family (face-attribute 'default :family t)
+                          :height (face-attribute 'default :height t)))))
 
 (add-hook 'after-make-frame-functions
-          (lambda (frame) (run-at-time 0 nil #'emanix/reopen-frame-font frame)))
+          (lambda (frame) (run-at-time 0 nil #'emanix/reopen-frame-font frame 50)))
 
 ;; Symbol coverage, in two halves, because the two halves fail differently: TUI
 ;; symbols are ordinary Unicode and fontconfig fallback finds them, while the top
