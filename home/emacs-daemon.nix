@@ -40,8 +40,8 @@ in
   # rather than mkDefault (447c467, "the import IS the switch"). Importing
   # ewm.nix therefore builds the system Emacs and disables the user daemon
   # below in one act. That is what stops a host from building two full
-  # emacs-pgtk derivations and starting the very daemon ewm.nix pkills to
-  # avoid — which is exactly what happened while the flag lived by hand in
+  # emacs-pgtk derivations and starting a second daemon beside the session's
+  # own — which is exactly what happened while the flag lived by hand in
   # the consumer's host config, next to the import it had to agree with.
   options.emanix.ewm.enable = lib.mkOption {
     type = lib.types.bool;
@@ -51,6 +51,33 @@ in
       the home layer installs the non-EWM pgtk Emacs and runs the daemon as a
       systemd user service (this module).
     '';
+  };
+
+  # emanix.ewm.sessionUnit: start the EWM session from a user unit instead of
+  # the tty1 login hook. Declared on this tier because the unit is a Home
+  # Manager one, and ewm.nix reads the switch to drop its hook. See
+  # docs/decisions/ewm-session-unit.md.
+  options.emanix.ewm.sessionUnit = {
+    enable = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        Start the EWM session from the user unit `ewm-session.service` and not
+        from the tty1 login. For a host whose EWM nests in another compositor:
+        a user unit runs outside the login session and cannot take a DRM
+        device. Host tuning (weights, driver variables) goes on
+        `systemd.user.services.ewm-session` directly.
+      '';
+    };
+    environment = lib.mkOption {
+      type = lib.types.attrsOf lib.types.str;
+      default = { };
+      example = { WAYLAND_DISPLAY = "/run/host/wayland-0"; };
+      description = ''
+        Environment of the session unit. `WAYLAND_DISPLAY` names the socket of
+        the compositor EWM nests in.
+      '';
+    };
   };
 
   # emanix.emacs.neomacs.enable — a third Emacs base for the hosts this module
@@ -103,6 +130,42 @@ in
       # describes it honestly and starts immediately.
       systemd.user.services = lib.optionalAttrs config.emanix.emacs.neomacs.enable {
         emacs.Service.Type = lib.mkForce "simple";
+      };
+    })
+
+    (lib.mkIf (config.emanix.ewm.enable && config.emanix.ewm.sessionUnit.enable) {
+      systemd.user.services.ewm-session = {
+        Unit = {
+          Description = "EWM session";
+          # A system switch must not end the desktop and every unsaved buffer.
+          # A changed unit takes effect at the next session.
+          X-RestartIfChanged = false;
+          # A session that keeps dying ends as a failed unit and not as a
+          # relaunch loop. Restarts on request count too: the sixth inside a
+          # minute fails the unit, and ec clears that.
+          StartLimitIntervalSec = 60;
+          StartLimitBurst = 5;
+        };
+        Service = {
+          # Quoted, because systemd splits an unquoted assignment at a space,
+          # and % doubled, because systemd expands % specifiers.
+          Environment = lib.mapAttrsToList
+            (name: value: "\"${name}=${lib.replaceStrings [ "%" ] [ "%%" ] (lib.escape [ "\\" "\"" ] value)}\"")
+            config.emanix.ewm.sessionUnit.environment;
+          # Through a login shell: the session script expects the environment
+          # a login gives (modules/ewm.nix).
+          ExecStart = "${pkgs.zsh}/bin/zsh -lc /run/current-system/sw/bin/ewm-session";
+          # EWM's own convention: Emacs exits 15 to ask for a restart, which is
+          # also its status on SIGTERM. A clean exit (0) stays down.
+          SuccessExitStatus = 15;
+          Restart = "on-failure";
+          RestartForceExitStatus = 15;
+          RestartSec = lib.mkDefault 1;
+          TimeoutStopSec = lib.mkDefault 15;
+          # With the default (stop), an OOM kill of any child ends the session.
+          OOMPolicy = "continue";
+        };
+        Install.WantedBy = [ "default.target" ];
       };
     })
   ];

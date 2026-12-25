@@ -139,31 +139,44 @@ Bypassing ORIG is what skips both the token and EWM's log line for it."
                 #'emanix/ewm--spawn-without-token-for-polls)))
 
 (defun emanix/ewm-restart ()
-  "Save every file buffer, then exit so the tty1 login loop relaunches EWM.
+  "Save every file buffer, then exit with status 15 so the session relaunches.
 
-No reboot is needed: ewm.nix launches EWM from the tty1 login shell, which
-then waits on this daemon and, with autologin on, lets getty log straight back
-in when it exits.  Killing this daemon IS the restart.
+No reboot is needed.  Status 15 is EWM's own restart request (`ewm-restart'):
+the session script passes it on, a session unit restarts on it, and a tty1
+login ends, which with autologin on logs straight back in.
 
-Why not `save-buffers-kill-emacs': that prompts once per modified buffer and
-again per buffer with a live process, which on a daemon that has been up for
-days is a long interactive walk.  This saves file buffers unattended and then
-calls `kill-emacs', which runs `kill-emacs-hook' but asks nothing.
+Why not `ewm-restart' or `save-buffers-kill-emacs': both prompt once per
+modified buffer and again per buffer with a live process, which on a daemon
+that has been up for days is a long interactive walk.  This saves file buffers
+unattended and then calls `kill-emacs', which runs `kill-emacs-hook' but asks
+nothing.
 
 The trade-off, stated plainly: live processes (ghostel shells, running agents)
 are terminated without a prompt.  Anything unsaved that is NOT a file buffer
 is lost.  That is the intended bargain for a deliberate restart.
 
-Recovery: the login hook writes a marker to
-$XDG_RUNTIME_DIR/ewm-flap (falling back to /run/user/$(id -u)) when either
-the daemon never starts within its poll window, or it starts but dies
-within 15s.  Either way the next login drops to a plain shell instead of
-looping.  The marker's contents say which of the two happened — read it
-with `cat', then remove the file and log out to re-arm."
+Recovery: the session script writes a marker to
+$XDG_RUNTIME_DIR/ewm-flap (falling back to /run/user/$(id -u)) when a session
+ends within 15s of its launch with any status but 15.  The next tty1 login
+then drops to a plain shell instead of looping.  The marker holds the status —
+read it with `cat', then remove the file and log out to re-arm."
   (interactive)
   (when (yes-or-no-p "Restart EWM — save file buffers and end the session? ")
     (save-some-buffers t)
-    (kill-emacs)))
+    ;; Neomacs loses the status when EWM's exit hook closes the last window
+    ;; (measured 2026-12-24: `(kill-emacs 15)' exits 0), so the session script
+    ;; also takes this marker as a restart request.
+    (write-region "" nil (expand-file-name
+                          "ewm-restart"
+                          (or (getenv "XDG_RUNTIME_DIR")
+                              (format "/run/user/%d" (user-uid))))
+                  nil 'silent)
+    ;; An error in a hook aborts `kill-emacs' after the display is gone, which
+    ;; leaves a daemon nobody can reach.  Finish the exit without the hooks.
+    (condition-case nil
+        (kill-emacs 15)
+      (error (let ((kill-emacs-hook nil))
+               (kill-emacs 15))))))
 
 (provide 'emanix-ewm)
 

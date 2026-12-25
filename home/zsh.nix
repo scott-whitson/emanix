@@ -9,6 +9,26 @@ let
     role = config.emanix.role;
     theme = config.emanix.theme;
   };
+  # ec's extra step on a host that starts EWM from the session unit
+  # (emanix.ewm.sessionUnit). A session that ended cleanly stays down: the unit
+  # restarts only on a failure or a restart request, and gives up after a
+  # burst of failures. So start it and wait for EWM's socket.
+  ecStartSession = lib.optionalString (config.emanix.ewm.enable && config.emanix.ewm.sessionUnit.enable) ''
+    if ! emacsclient -e t >/dev/null 2>&1; then
+      echo "ec: starting the EWM session..." >&2
+      # The unit fails for good after five starts in a minute.
+      systemctl --user reset-failed ewm-session.service 2>/dev/null
+      systemctl --user start ewm-session.service
+      local tries=0
+      until [[ "$(emacsclient -e '(and (fboundp (quote ewm-socket)) (ewm-socket))' 2>/dev/null)" == \"* ]]; do
+        if (( ++tries > 30 )); then
+          echo "ec: the EWM session did not come up in 30s. See ~/.local/state/ewm/session.log, and session.log.crash for the first failure." >&2
+          return 1
+        fi
+        sleep 1
+      done
+    fi
+  '';
 in
 
 {
@@ -93,6 +113,7 @@ in
       # show; ec runs it first and stops if it fails.
       ec() {
         if (( $+functions[ec_precheck] )); then ec_precheck || return 1; fi
+        ${ecStartSession}
         local display
         display=$(emacsclient -e '(and (fboundp (quote ewm-socket)) (ewm-socket))' 2>/dev/null)
         display=''${display//\"/}

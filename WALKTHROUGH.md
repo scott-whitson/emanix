@@ -158,6 +158,7 @@ holds the option. `emanix.*` is in this repository.
 | `emanix.firstboot.runtimeInputs`, `emanix.firstboot.text` | The first-boot script |
 | `emanix.src.*` | The paths of the two checkouts |
 | `emanix.ewm.enable` | Set by the distribution. Do not set it by hand |
+| `emanix.ewm.sessionUnit.enable`, `emanix.ewm.sessionUnit.environment` | Start the EWM session from a user unit instead of the tty1 login, for a host whose EWM nests in another compositor. The environment names that compositor's socket |
 | `emanix.installer.flake` | The flake an installer image carries. It is the only thing the image carries |
 
 ## 6. The directory tree
@@ -316,6 +317,7 @@ compute a derivation path and build nothing. `checks/check-index.nix` asserts th
 | `welcome` | The welcome buffer finds its dismissal marker and its configuration repository, and shows the EWM keys only under EWM. `emanix-ewm.el` configures no output |
 | `modeline-segments` | The extension point for the consumer works |
 | `ewm-screenshot` | PrintScreen's capture orchestration (slurp, grim, the save/copy choice). An EWM host has `grim` and `slurp` when `emanix.gui` is false |
+| `ewm-session-unit` | With `emanix.ewm.sessionUnit.enable` the session starts from a user unit that restarts on status 15, and the tty1 login hook is gone. Without it the hook stays and no unit exists |
 | `welcome-keys` | Every key in the welcome text is a real key |
 | `retired-names` | No live `.nix` file names a directory that was renamed on 2026-08-30 |
 | `check-index` | Every check is named in this table |

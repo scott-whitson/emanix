@@ -95,102 +95,114 @@ let
       (old.packageRequires or [ ]);
   });
 
-  # One EWM session, from stale-daemon cleanup to teardown: the tty1 hook below
-  # runs it, and so can a user unit on a host with no tty1 login. Run it from a
-  # login shell either way: the EWM Emacs inherits the environment a login
-  # gives, and nothing else supplies it (see the sessionVariables note below).
+  # One EWM session, from stale-daemon cleanup to teardown. The tty1 hook below
+  # runs it, and so does the user unit emanix.ewm.sessionUnit defines. Run it
+  # from a login shell either way: the EWM Emacs inherits the environment a
+  # login gives, and nothing else supplies it (see the sessionVariables note
+  # below). It exits with the status of the session's Emacs, so a unit can tell
+  # a crash, a clean exit and a restart request (15) apart.
   ewmSession = pkgs.writeShellScriptBin "ewm-session" ''
-    # One EWM per boot-session: a stale daemon holds DRM master and
-    # starves every new launch. NB: the nix wrapper truncates comm to 15
-    # characters (it reads '.emacs-31.1-wra'), so match the full command
-    # line, never `pkill -x emacs'.
-    pkill -u "$USER" -f "bin/emacs --fg-daemon" 2>/dev/null && sleep 1
+    _ewm_run="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+    # Under $HOME, not $XDG_RUNTIME_DIR: the whole point is to read these
+    # after a session that failed, and the only way back from a failed
+    # session is a reboot, which a tmpfs does not survive. Measured
+    # 2026-12-10: two failed attempts left nothing to read.
+    _ewm_log_dir="$HOME/.local/state/ewm"
+    mkdir -p "$_ewm_log_dir"
+    # One EWM per boot-session: a stale daemon holds DRM master and starves
+    # every new launch. The stale daemon is the one this script launched
+    # last, found by the PID it recorded and confirmed by its --fg-daemon
+    # argument. Never by a command-line pattern: `pkill -f' also matches a
+    # second session started on purpose and any shell whose command text
+    # holds the pattern.
+    if _ewm_old=$(cat "$_ewm_run/ewm-session.pid" 2>/dev/null) &&
+      tr '\0' '\n' <"/proc/$_ewm_old/cmdline" 2>/dev/null | grep -qx -- --fg-daemon; then
+      kill "$_ewm_old" 2>/dev/null && sleep 1
+    fi
+    # Trim before launching, not after: nothing holds the file open yet,
+    # so moving a trimmed copy into place is safe. Once the session is
+    # up, the appender holds a handle for its whole life and a move would
+    # race it. Measured 2026-12-13: 638 sessions had accumulated 98 MB.
+    if [ -s "$_ewm_log_dir/neomacs.log" ]; then
+      tail -n 20000 "$_ewm_log_dir/neomacs.log" >"$_ewm_log_dir/neomacs.log.trim" &&
+        mv "$_ewm_log_dir/neomacs.log.trim" "$_ewm_log_dir/neomacs.log"
+    fi
+    # The redirect below truncates session.log, so the session that just
+    # ended keeps its output in session.log.1: one generation, bounded.
+    if [ -s "$_ewm_log_dir/session.log" ]; then
+      tail -n 20000 "$_ewm_log_dir/session.log" >"$_ewm_log_dir/session.log.1"
+    fi
     # XKB_DEFAULT_OPTIONS: the compositor reads this when it builds the keymap
     # at start, so keyboard xkb opts (CapsLock->Control) apply
-    # reliably — ewm-input-config's :xkb-options loads too late (after the
+    # reliably. ewm-input-config's :xkb-options loads too late (after the
     # keymap is already built) to take effect.
-    # Launch in the BACKGROUND so the poll below runs WHILE the daemon
-    # comes up. `--fg-daemon' does NOT detach (measured on the EWM reference
-    # 2026-10-24: the launcher stays in the foreground for the daemon's
-    # whole life), so a foreground call only returns after Emacs has
-    # already exited — every poll was a post-mortem that always read
-    # "never started", even for a daemon that came up and died in 2s.
+    #
     # Keep the session's output. This runs from the login shell, so
     # without a redirect both streams go to the console and are gone by
-    # the time anyone reads them — a desktop that fails to come up leaves
+    # the time anyone reads them: a desktop that fails to come up leaves
     # nothing behind to say why, and the journal has only the compositor's
     # own lines because those come from the module, not from stdout.
     #
     # NEOMACS_LOG_FILE is what carries the rest. A daemon on the TTY
     # frontend selects LogTarget::File, which writes NOTHING unless that
-    # variable names a path — so the interesting half of a Neomacs session
+    # variable names a path, so the interesting half of a Neomacs session
     # is silent by default, including the render loop's own account of why
     # it exited. Separate file from the redirect, because the appender
     # opens its own handle and the two would interleave.
-    # Under $HOME, not $XDG_RUNTIME_DIR: the whole point is to read these
-    # after a session that failed, and the only way back from a failed
-    # session is a reboot — which a tmpfs does not survive. Measured
-    # 2026-12-10: two failed attempts left nothing to read.
-    _ewm_log_dir="$HOME/.local/state/ewm"
-    mkdir -p "$_ewm_log_dir"
-    # Trim before launching, not after: nothing holds the file open yet,
-    # so moving a trimmed copy into place is safe. Once the session is
-    # up, the appender holds a handle for its whole life and a move would
-    # race it. Measured 2026-12-13: 638 sessions had accumulated 98 MB.
-    for _ewm_log in neomacs.log session.log; do
-      [ -s "$_ewm_log_dir/$_ewm_log" ] || continue
-      tail -n 20000 "$_ewm_log_dir/$_ewm_log" >"$_ewm_log_dir/$_ewm_log.trim" &&
-        mv "$_ewm_log_dir/$_ewm_log.trim" "$_ewm_log_dir/$_ewm_log"
-    done
+    #
+    # In the BACKGROUND, so the session targets below start while the daemon
+    # comes up. Every link from here to Emacs is an exec (env, the launcher,
+    # EWM's own script, the Emacs wrapper), so $! is the daemon's own PID
+    # and `wait' returns the moment it exits, with its status.
     env LIBSEAT_BACKEND=logind XKB_DEFAULT_OPTIONS=ctrl:nocaps \
       NEOMACS_LOG_FILE="$_ewm_log_dir/neomacs.log" \
       /run/current-system/sw/bin/ewm >"$_ewm_log_dir/session.log" 2>&1 &
-    _ewm_launcher=$!
-    # Wait for the daemon rather than sleeping a fixed time: a cold first
-    # boot is the slowest the machine will ever be, and a fixed sleep
-    # there reads a healthy-but-slow start as a flap, writes the marker,
-    # and leaves the desktop shell-only until someone deletes it by hand.
-    # Bounded so a real crash-loop times out instead of hanging the login.
-    # Session env vars are imported unconditionally — a no-op `|| true' if
-    # the daemon never appeared — so user services (xdg-desktop-portal,
+    _ewm_pid=$!
+    _ewm_launched=$(date +%s)
+    rm -f "$_ewm_run/ewm-restart"
+    echo "$_ewm_pid" >"$_ewm_run/ewm-session.pid"
+    # Import the session variables so user services (xdg-desktop-portal,
     # etc.) inherit DISPLAY/WAYLAND_DISPLAY.
-    _ewm_started=0
-    for _ in $(seq 1 30); do
-      pgrep -u "$USER" -f "bin/emacs --fg-daemon" >/dev/null 2>&1 && { _ewm_started=1; break; }
-      sleep 1
-    done
     systemctl --user import-environment WAYLAND_DISPLAY DISPLAY 2>/dev/null || true
     # ...and give those services something to be ordered against.
     # xdg-desktop-portal has Requisite=graphical-session.target, and a
     # Requisite that is not ALREADY active fails the job outright instead
-    # of pulling it in — with the target never started, every portal
+    # of pulling it in. With the target never started, every portal
     # activation died with "Dependency failed for Portal service" and
     # Firefox's file chooser never opened. Importing the environment above
     # was necessary but not sufficient. See the ewm-session target below
     # for why that target cannot simply be started here.
     systemctl --user start ewm-session.target 2>/dev/null || true
-    if [ "$_ewm_started" = 0 ]; then
-      # Never appeared inside the 30s poll. Kill the launcher so `wait'
-      # below does not hang the login, then record the failure.
-      kill "$_ewm_launcher" 2>/dev/null
-      echo "daemon never started (30s poll timed out)" > "''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/ewm-flap"
-    else
-      # Daemon is up — wait for it to exit, then judge by how long it
-      # lived from when it APPEARED, not from launch (which would
-      # over-count a slow start).
-      _ewm_appear=$(date +%s)
-      while pgrep -u "$USER" -f "bin/emacs --fg-daemon" >/dev/null 2>&1; do sleep 3; done
-      if [ $(( $(date +%s) - _ewm_appear )) -lt 15 ]; then
-        echo "daemon started then died within 15s" > "''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/ewm-flap"   # died fast — next login gets a shell
-      fi
+    wait "$_ewm_pid"
+    _ewm_status=$?
+    rm -f "$_ewm_run/ewm-session.pid"
+    # emanix/ewm-restart leaves this marker as well as exiting 15, because
+    # Neomacs exits 0 when EWM's exit hook closes its last window. See
+    # docs/decisions/ewm-session-unit.md.
+    if [ -e "$_ewm_run/ewm-restart" ]; then
+      rm -f "$_ewm_run/ewm-restart"
+      _ewm_status=15
     fi
-    wait "$_ewm_launcher" 2>/dev/null
+    # A unit relaunches a failed session, and each launch replaces
+    # session.log.1. So the first failure of a burst is kept apart: a
+    # session.log.crash younger than 10 minutes is not overwritten.
+    if [ "$_ewm_status" != 0 ] && [ "$_ewm_status" != 15 ] &&
+      [ -z "$(find "$_ewm_log_dir/session.log.crash" -mmin -10 2>/dev/null)" ]; then
+      tail -n 20000 "$_ewm_log_dir/session.log" >"$_ewm_log_dir/session.log.crash"
+    fi
+    # A session that ends within 15s of its launch is a flap: the marker
+    # makes the next tty1 login a plain shell instead of a relaunch loop.
+    # Status 15 is a restart someone asked for, so it never counts.
+    if [ "$_ewm_status" != 15 ] && [ $(( $(date +%s) - _ewm_launched )) -lt 15 ]; then
+      echo "session ended within 15s of launch (status $_ewm_status)" >"$_ewm_run/ewm-flap"
+    fi
     # Tear the session targets down again. ewm-shutdown.target
     # Conflicts with both and is StopWhenUnneeded, so starting it stops
     # them and then goes away by itself. Without this they stay active
     # across a logout and the next session inherits units that think a
     # compositor is running.
     systemctl --user start ewm-shutdown.target 2>/dev/null || true
+    exit "$_ewm_status"
   '';
 
   emacsPkgs = import ../emacs/packages.nix { inherit pkgs; };
@@ -241,8 +253,8 @@ in
   # The EWM switch, stated ONCE. Importing this module means the system owns
   # the Emacs build, so the home layer must not also install the non-EWM pgtk
   # Emacs and start a user daemon — that would build two full Emacs
-  # derivations (one pwayl, one pgtk) and start the very daemon the tty1 launch
-  # hook below pkills.
+  # derivations (one pwayl, one pgtk) and start a second daemon beside the
+  # session's own.
   #
   # Set here rather than by hand in a consumer's host config (where it
   # lived until 2026-08-18, next to its import of this file) so the
@@ -346,19 +358,21 @@ in
 
   environment = {
     # Launch EWM directly from the tty1 login shell, INSIDE the logind session
-    # scope. The shipped systemd user unit runs outside any session and cannot
-    # acquire DRM master without a display manager (verified on real hardware:
-    # the direct launcher works, unit path gets EACCES / instant seat drop).
+    # scope. A user unit runs outside any session and cannot acquire DRM master
+    # without a display manager (verified on real hardware: the direct launcher
+    # works, the unit path gets EACCES / instant seat drop). A host whose EWM
+    # nests in another compositor needs no DRM master and sets
+    # emanix.ewm.sessionUnit.enable, which replaces this hook with a unit.
     # LIBSEAT_BACKEND=logind pinned so a stray seatd can never steal the pick.
-    # EWM exit/crash ends the login; with autologin on, getty restarts it,
-    # otherwise the login prompt returns.
-    loginShellInit = ''
+    # EWM exit/crash ends the login whatever the session's status; with
+    # autologin on, getty restarts it, otherwise the login prompt returns. That
+    # is also how a restart request (status 15) relaunches here.
+    loginShellInit = lib.mkIf (!hmCfg.emanix.ewm.sessionUnit.enable) ''
       if [ -z "$WAYLAND_DISPLAY" ] && [ "$(tty)" = "/dev/tty1" ]; then
         if [ -e "''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/ewm-flap" ]; then
           echo "EWM flapped ($(cat "''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/ewm-flap" 2>/dev/null)) — normal shell (rm \"''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/ewm-flap\" and log out to re-arm)"
         else
-          # The session itself is one script, shared with any host that starts
-          # EWM some other way than a tty1 login.
+          # The session itself is one script, shared with the session unit.
           /run/current-system/sw/bin/ewm-session
           exit 0                   # end session; autologin (if on) relaunches
         fi
@@ -398,8 +412,8 @@ in
     systemPackages = with pkgs; [
       # hiPrio: programs.ewm's ewm-system ships its own bin/ewm-session, and
       # without it that one wins the buildEnv collision, so the tty1 hook and
-      # a consumer's own session unit run upstream's script (a restarting
-      # ewm.service) instead of this one.
+      # the session unit run upstream's script (a restarting ewm.service)
+      # instead of this one.
       (lib.hiPrio ewmSession)
       theEmacs
       brightnessctl

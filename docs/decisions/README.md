@@ -55,3 +55,4 @@ relocated.
 | [`keys-never-in-the-store.md`](keys-never-in-the-store.md) | No installer image carries a key: an image is the world-readable store |
 | [`au-theme-mapping.md`](au-theme-mapping.md) | Mapping au-themes onto emanix's 26 slots: why a rename collides, and which role aliases are traps |
 | [`neomacs.md`](neomacs.md) | Neomacs as a third Emacs base: what was measured, why not on an EWM host, and three exit conditions |
+| [`ewm-session-unit.md`](ewm-session-unit.md) | The EWM session script exits with Emacs's status, and a user unit can start it instead of the tty1 login |

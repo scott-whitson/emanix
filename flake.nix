@@ -394,6 +394,10 @@
           # See checks/hardware-gpu.nix.
           hardware-gpu = import ./checks/hardware-gpu.nix { inherit pkgs mkHost; };
 
+          # emanix.ewm.sessionUnit swaps the tty1 login hook for a user unit.
+          # See checks/ewm-session-unit.nix.
+          ewm-session-unit = import ./checks/ewm-session-unit.nix { inherit pkgs mkHost; };
+
           # Which terminal C-c t opens on a build with and without ghostel.
           # See checks/terminal.nix.
           terminal = import ./checks/terminal.nix { pkgs = emacsPkgs; };
