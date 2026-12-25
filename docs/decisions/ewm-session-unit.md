@@ -21,9 +21,11 @@ autologin starts the next one.
 
 Status 15 alone does not survive Neomacs. Measured 2026-12-24 in a nested
 session: `(kill-emacs 15)` exits 0, and exits 15 once `kill-emacs-hook` is
-empty. EWM's `ewm--kill-emacs` hook closes the last window, the render thread
-reports the close, and the process leaves through that path with status 0
-before `kill-emacs` publishes its own. SIGTERM exits 0 the same way.
+empty. EWM's `ewm--kill-emacs` hook closes the last window and the render
+thread reports the close. Neomacs handles that report with
+`handle-delete-frame`, which calls `save-buffers-kill-emacs`, and that nested
+exit publishes status 0 over the 15. SIGTERM exits 0 the same way. Traced
+2026-12-25 on Neomacs 49ffa22 without EWM.
 
 So `emanix/ewm-restart` also writes `$XDG_RUNTIME_DIR/ewm-restart`, and the
 session script exits 15 when it finds the marker. The script removes a stale

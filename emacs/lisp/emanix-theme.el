@@ -20,7 +20,11 @@
 ;; change here — see emanix-theme--modus-overrides and
 ;; emanix-theme--catppuccin-flavor.
 
-(require 'catppuccin-theme nil :no-error)
+;; The package's autoloads file puts catppuccin on `custom-theme-load-path',
+;; which is all `load-theme' needs. The theme file itself is not required: that
+;; would be a full theme load ahead of the one `load-theme' does.
+(load "catppuccin-theme-autoloads" :no-error :nomessage)
+(defvar catppuccin-flavor)
 
 ;; Modus ships inside Emacs at <emacs>/share/emacs/<ver>/etc/themes, which is on
 ;; custom-theme-load-path but NOT on load-path — so `load-theme' finds the
@@ -318,8 +322,8 @@ host that runs this file at all.")
   "Return a theme Emacs can load for dotfiles theme NAME, or nil.
 THEME is the symbol themes/NAME/emacs-theme named. If THEME is not on
 `custom-available-themes' — a typo, a hand-edit, a half-written file — warn
-and fall back to `catppuccin', and if that too is unavailable (it is
-`require'd with :no-error above, so it may be absent) fall back to
+and fall back to `catppuccin', and if that too is unavailable (its
+autoloads are loaded with :no-error above, so it may be absent) fall back to
 `emanix-theme--builtin-fallback'. Checking availability here, before any
 theme is disabled, is what lets `emanix/theme-set' avoid leaving the session
 themeless."
@@ -361,8 +365,9 @@ cost the rest of init. Every step this function drives must fail into
           (setq catppuccin-flavor (emanix-theme--catppuccin-flavor name)))
         (when theme
           (mapc #'disable-theme custom-enabled-themes)
+          ;; `load-theme' reads the theme file each time, so it takes the
+          ;; flavor set above and needs no `catppuccin-reload' after it.
           (load-theme theme :no-confirm)
-          (when (eq theme 'catppuccin) (catppuccin-reload))
           theme))
     (error
      (message "emanix-theme: apply-emacs for %S failed: %S" (plist-get plan :name) err)

@@ -16,9 +16,28 @@ pre-check is rejected.
 `org-roam-db-autosync-mode` (org-roam-db.el, 20260425.1623) indexes through
 exactly four paths: a `find-file-hook` that indexes the file you visit, an
 `after-save-hook` on buffers that already visited one, advice on
-`rename-file`/`delete-file`, and ONE full `org-roam-db-sync` at mode enable —
-that is, at daemon start. There is no watcher anywhere in the package: grep
+`rename-file`/`delete-file`, and ONE full `org-roam-db-sync` at mode enable.
+There is no watcher anywhere in the package: grep
 `add-watch`/`file-notify` across the installed org-roam and you get zero hits.
+
+Since 2026-12-25 that one sync is held out of init, where it cost 570 ms of
+every start. The mode is enabled during init with `org-roam-db-sync` bound to
+`ignore`, so its hook and advice are installed at the same point as before, and
+`emanix/org-roam-startup-sync-pending` is set. The sync then runs at whichever
+of these comes first:
+
+- A one-shot timer at five idle seconds, which calls
+  `emanix/org-roam-idle-sync`. If input is pending at that moment the function
+  re-arms itself for 120 idle seconds, as it does for the sweep.
+- `emanix/org-roam-startup-sync`, `:before` advice on `org-roam-node-find`,
+  `org-roam-node-insert` and `org-roam-capture`. It runs the pending sync,
+  cancels the one-shot and clears the flag, so these three commands never read
+  the previous session's db.
+
+Until one of the two has run, any other reader of the db sees the previous
+session's rows: code that calls `org-roam-node-read` or queries the db
+directly. An `[[id:...]]` lookup in that window is covered by the miss trigger
+below.
 
 A `.org` file created by anything that is not Emacs — Syncthing, a script, an
 agent writing into `~/docs/org` — therefore stays invisible to the db until

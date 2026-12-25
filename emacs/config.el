@@ -4,8 +4,6 @@
 ;; This file only configures them.
 
 (eval-and-compile
-  (defvar display-time-format)
-  (defvar display-time-default-load-average)
   (defvar display-line-numbers-type)
   (defvar corfu-auto)
   (defvar corfu-auto-delay)
@@ -23,6 +21,7 @@
   (defvar aw-keys)
   (defvar aw-scope)
   (declare-function ewm--send-intercept-keys "ewm-input")
+  (declare-function git-commit-setup-check-buffer "git-commit")
   (declare-function org-roam-capture "org-roam")
   (declare-function org-roam-node-find "org-roam")
   (declare-function org-roam-node-insert "org-roam")
@@ -39,9 +38,9 @@
 (add-to-list 'load-path (locate-user-emacs-file "lisp"))
 ;; emanix-prose-mode is named by file-local variable blocks out in the org tree
 ;; (`eval: (emanix-prose-mode -1)' opts a vendor document out of prose
-;; rendering). Those evals run whenever a file is *visited*, which includes the
-;; org-roam startup sync far below -- long before the `require' near the bottom
-;; of this file. Without this autoload the eval signals void-function, org-roam
+;; rendering). Those evals run whenever a file is *visited*, which includes
+;; every org-roam sync, and a sync can run before the `require' near the bottom
+;; of this file has. Without this autoload the eval signals void-function, org-roam
 ;; catches it and skips the file wholesale, so the note silently vanishes from
 ;; the database (observed 2026-09-13: two work notes gone, their stale
 ;; .stversions copies indexed in their place). The ;;;###autoload cookie in
@@ -200,15 +199,9 @@ Set buffer-locally to nil to hand `M-hjkl' back to a major mode.")
              `((emanix/windmove-active . ,emanix/windmove-map))
              :append)
 
-;; Clock + battery + status for the EWM tab-bar panel (no status bar under EWM).
-;; Volume/wifi/cpu/ram/gpu/clock/battery all render once in the tab-bar via
-;; emanix/tab-bar-status, not the mode-line.
-(setq-default display-time-format "%a %b %e %I:%M %p"
-              display-time-default-load-average nil)
-(display-time-mode 1)
-(display-battery-mode 1)
-;; Keep the per-window mode-line clean — the panel lives in the tab-bar now.
-(setq global-mode-string nil)
+;; The clock and the battery render in the tab bar, from sysfs, through
+;; `emanix/tab-bar-status'. `display-time-mode' and `display-battery-mode' are
+;; left off: each ran a timer to fill a mode-line string that nothing showed.
 (setq-default display-line-numbers-type t)
 (add-hook 'prog-mode-hook #'display-line-numbers-mode)
 
@@ -463,8 +456,27 @@ path-specific groups from the personal layer.")
 (global-set-key (kbd "C-c d") #'dirvish)
 
 ;; --- Git ---
-(require 'magit)
+;; magit loads on first use, to keep it out of startup. Nothing loads a Nix
+;; package's autoloads file, hence the explicit load.
+(load "magit-autoloads" :noerror :nomessage)
 (global-set-key (kbd "C-x g") #'magit-status)
+
+;; EDITOR is emacsclient, so a `git commit' typed in a shell can be the first
+;; use of magit. Loading magit is what turns on `global-git-commit-mode' and
+;; puts `magit-commit-diff' on `server-switch-hook', so the hook below loads
+;; all of it, not git-commit alone. The regexp is a superset of
+;; `git-commit-filename-regexp' and only decides whether to load. The explicit
+;; setup call is for this buffer: a function magit adds to `find-file-hook'
+;; during the hook's own run is not called for the file being visited.
+(defun emanix/magit-load-for-commit ()
+  "Load magit for a commit message file visited before magit has loaded."
+  (when (and buffer-file-name
+             (not (featurep 'magit))
+             (string-match-p "/[A-Z_]*\\(?:MSG\\|_DESCRIPTION\\)\\'"
+                             buffer-file-name)
+             (require 'magit nil :no-error))
+    (git-commit-setup-check-buffer)))
+(add-hook 'find-file-hook #'emanix/magit-load-for-commit)
 
 ;; --- Code: navigation, LSP, formatting (added 2026-08-07) ---
 ;; Emacs 31 ships nearly all of this: project.el (C-x p), xref (M-. / M-,),
@@ -565,18 +577,22 @@ path-specific groups from the personal layer.")
   ;; `org-roam-node-find' ambiguous and lets a months-old copy stand in for a
   ;; note the live sync skipped. Matched against the path relative to
   ;; org-roam-directory, and added rather than set, because the default value
-  ;; (list org-attach-id-dir) is still wanted. Must precede the autosync call:
-  ;; that kicks off a sync immediately.
+  ;; (list org-attach-id-dir) is still wanted. Must precede the first sync.
   (add-to-list 'org-roam-file-exclude-regexp "\\.stversions/")
   ;; An agents/ directory under the roam root holds a large machine-written
   ;; org tree: files that sync and show in the agenda, but are not notes (0
   ;; nodes and 0 links on 2026-11-19). One such file reached 10 MB / 8k
   ;; headings, and its re-parse in the startup sync outlasted systemd's 90s
   ;; start timeout, so emacs.service looped timeout->restart. Here, not in a
-  ;; consumer file, because consumer files load after the autosync call below
-  ;; has already synced.
+  ;; consumer file, so the exclusion does not depend on a consumer's load order.
   (add-to-list 'org-roam-file-exclude-regexp "\\(?:\\`\\|/\\)agents/")
-  (org-roam-db-autosync-mode 1)
+  ;; Enabling the mode installs its hooks and advice and then runs a full
+  ;; `org-roam-db-sync'. The sync is held back here so that it stays out of
+  ;; startup: `emanix/org-roam-idle-sync' runs it from an idle timer, or
+  ;; `emanix/org-roam-startup-sync' before the first node command, whichever
+  ;; comes first.
+  (cl-letf (((symbol-function 'org-roam-db-sync) #'ignore))
+    (org-roam-db-autosync-mode 1))
   (global-set-key (kbd "C-c n f") #'org-roam-node-find)
   (global-set-key (kbd "C-c n i") #'org-roam-node-insert)
   (global-set-key (kbd "C-c n c") #'org-roam-capture)
@@ -597,7 +613,10 @@ path-specific groups from the personal layer.")
   (defvar emanix/org-roam-idle-sync-timer nil
     "The repeating idle sweep, so a re-eval replaces it rather than doubles it.")
   (defvar emanix/org-roam-deferred-sync-timer nil
-    "A pending one-shot re-arming the idle sweep, tracked so re-eval cancels it.")
+    "A pending one-shot sync, tracked so re-eval cancels it.
+It is the start-of-session sync, or a sweep that input pushed back.")
+  (defvar emanix/org-roam-startup-sync-pending nil
+    "Non-nil until the start-of-session `org-roam-db-sync' has run.")
 
   (defun emanix/org-roam-sync-on-miss-a (id &optional markerp)
     "Resolve ID via the org-roam db, syncing once if the first try misses.
@@ -620,6 +639,7 @@ path instead, and say why it is slow."
 
   (defun emanix/org-roam-idle-sync ()
     "Sweep the org-roam db for changes made outside Emacs.
+Run by the repeating idle timer, and once by the start-of-session one-shot.
 Defers a short one-shot when input is pending, so a keystroke landing in the
 same idle pass as the sweep is not swallowed by a sub-second freeze."
     (when (bound-and-true-p org-roam-db-autosync-mode)
@@ -629,7 +649,23 @@ same idle pass as the sweep is not swallowed by a sub-second freeze."
               (cancel-timer emanix/org-roam-deferred-sync-timer))
             (setq emanix/org-roam-deferred-sync-timer
                   (run-with-idle-timer 120 nil #'emanix/org-roam-idle-sync)))
+        (setq emanix/org-roam-startup-sync-pending nil)
         (org-roam-db-sync))))
+
+  (defun emanix/org-roam-startup-sync (&rest _)
+    "Run the start-of-session `org-roam-db-sync' now if it is still pending.
+Advice before the node commands, which read the db: without it they would
+offer the previous session's nodes until the idle timer got its turn. The
+flag is cleared first and an error only reported, so a failing sync neither
+repeats on every command nor aborts the command that triggered it."
+    (when emanix/org-roam-startup-sync-pending
+      (setq emanix/org-roam-startup-sync-pending nil)
+      (when (timerp emanix/org-roam-deferred-sync-timer)
+        (cancel-timer emanix/org-roam-deferred-sync-timer))
+      (condition-case err
+          (org-roam-db-sync)
+        (error (message "org-roam: start-of-session sync failed: %s"
+                        (error-message-string err))))))
 
   ;; Re-evaluating this buffer is normal on a live desktop, so the timers are
   ;; cancel-then-set. The deferred one-shot needs its OWN variable: folding
@@ -645,7 +681,14 @@ same idle pass as the sweep is not swallowed by a sub-second freeze."
   (when (timerp emanix/org-roam-deferred-sync-timer)
     (cancel-timer emanix/org-roam-deferred-sync-timer))
   (setq emanix/org-roam-idle-sync-timer
-        (run-with-idle-timer 1800 t #'emanix/org-roam-idle-sync)))
+        (run-with-idle-timer 1800 t #'emanix/org-roam-idle-sync))
+  ;; The start-of-session sync: five idle seconds in, or before the first node
+  ;; command if that comes sooner.
+  (setq emanix/org-roam-startup-sync-pending t)
+  (dolist (command '(org-roam-node-find org-roam-node-insert org-roam-capture))
+    (advice-add command :before #'emanix/org-roam-startup-sync))
+  (setq emanix/org-roam-deferred-sync-timer
+        (run-with-idle-timer 5 nil #'emanix/org-roam-idle-sync)))
 (global-set-key (kbd "C-c a") #'org-agenda)
 
 ;; Release the org buffers the agenda opened for scanning.
@@ -711,9 +754,20 @@ base name, hence the `file-name-nondirectory' before the prefix test."
   "Recompute `org-agenda-files' from the current state of the vault."
   (setq org-agenda-files (emanix/org-agenda-file-list)))
 
-(emanix/org-refresh-agenda-files)
+;; Two triggers. The agenda dispatcher and the todo list rescan on every call,
+;; which is what keeps the list current over a long session. Every other reader
+;; of `org-agenda-files' (a timestamp link, `org-agenda-list' called directly,
+;; org-id's fallback search) takes the list as it stands, so a one-shot fills
+;; it two idle seconds after load; the walk is kept out of startup itself.
+;; Cancel-then-set, so a re-load of this file does not stack a second timer.
+(defvar emanix/org-agenda-files-timer nil
+  "The one-shot that first fills `org-agenda-files', tracked for re-loads.")
 (advice-add 'org-agenda    :before #'emanix/org-refresh-agenda-files)
 (advice-add 'org-todo-list :before #'emanix/org-refresh-agenda-files)
+(when (timerp emanix/org-agenda-files-timer)
+  (cancel-timer emanix/org-agenda-files-timer))
+(setq emanix/org-agenda-files-timer
+      (run-with-idle-timer 2 nil #'emanix/org-refresh-agenda-files))
 (setq org-agenda-include-diary nil)           ; we use org files, not diary
 (setq org-deadline-warning-days 14)            ; default lead time
 (setq org-agenda-skip-deadline-if-done t)
