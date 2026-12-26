@@ -19,7 +19,7 @@
   "System status segments for the modeline."
   :group 'mode-line)
 
-(defcustom emanix/modeline-interval 3
+(defcustom emanix/modeline-interval 1
   "Seconds between status refreshes.
 This is the RENDER cadence, and every segment it drives reads sysfs or
 procfs.  Do not put a subprocess on it; see

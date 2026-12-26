@@ -893,6 +893,9 @@ Each cdr is verified to render at the default face's cell width.")
           (plist-put (copy-sequence neomacs-effect-cursor-color-cycle)
                      :enabled nil)))
 
+;; Only the selected window shows a cursor.
+(setq-default cursor-in-non-selected-windows nil)
+
 ;; C-c v — flip dark/light. "v" for variant, which is what it flips.
 ;; Lowercase deliberately: checks/welcome-keys.nix extracts `C-[a-z] [a-z?]'
 ;; and its own comment states an uppercase row will not be extracted at all,
