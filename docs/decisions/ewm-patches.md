@@ -2,7 +2,7 @@
 
 emanix applies no patches to EWM. Every change it needs is a commit on the
 owner's fork branch `emanix-nested`, which `flake.nix` names as the input.
-Three of those commits were patches in `patches/` until 2026-12-17; the
+Some of those commits were patches in `patches/` until 2026-12-17; the
 sections below keep each one's reason and exit condition, and each commit is
 dropped from the branch when its condition is met.
 
@@ -32,54 +32,17 @@ placeholder output) and `1dac648` (Neomacs as a managed window system). Each
 commit is the patch applied with `patch`, unchanged, so the built source is the
 one the patched derivations built.
 
-On 2026-12-27 the branch gained `4942368`, `blur.focused` -- blur behind the
-focused window view, for translucent frames the client never asks blur for --
-and `83968c7`, which narrows that blur to the selected Emacs pane inside a
-Neomacs frame (one Wayland surface, one entry per Emacs window). See section 4.
+On 2026-12-27 the branch gained `blur.focused` -- blur behind the focused
+window view, for translucent frames the client never asks blur for -- and a
+commit that narrows that blur to the selected Emacs pane inside a Neomacs frame
+(one Wayland surface, one entry per Emacs window). See section 2.
 
-## 1. `ed9f438` — a key name reported only by number
+The same day the vendor keysym and placeholder output commits left the branch,
+which was rebased without them. The commits above them took new hashes:
+`aa1675f` is `blur.focused` (was `4942368`) and `f1ca505` is the pane scope
+(was `6e54973`). See "Retired" below.
 
-EWM cannot bind a key Emacs reports only by number: the media/vendor keysyms in
-the XF86 `0x1008xxxx` block, which is how this ThinkPad's dictation key arrives.
-The elisp side cannot work around it.
-
-`ewm--event-key-spec` sends a non-symbol `:key` as an INTEGER. `KeyName`
-deserializes an integer as `Code`, and `KeyName::keysym` reads that through
-`xkb::utf32_to_keysym`. `0x10081247` is 268964423, far above Unicode's
-`0x10FFFF`, so it answers NoSymbol and the key is dropped.
-
-Above `0x10FFFF` the number is already the keysym, which is what it means on
-the Emacs side: `event-basic-type` of a key Emacs has no name for is the
-keysym itself. The commit reads it as one, and leaves anything inside Unicode a
-codepoint.
-
-**The earlier patch fixed the wrong function.** It parsed hex in
-`resolve_keysym_from_name`, which handles the STRING form. A key reported by
-number never reaches it — the integer path is `KeyName::Code` — so the patch
-could not affect the symptom it named. It was also redundant where it sat:
-libxkbcommon already accepts `"0x10081247"`. Measured 2026-12-13: with that
-patch reverted, a test of the string form still passed. The redundant hex
-parsing was never removed, so `ed9f438` and the upstream PR branch both still
-carry it beside the `KeyName::Code` fix.
-
-**Exit condition.** Upstream gains a value-above-Unicode case in
-`KeyName::keysym`. PR open at
-https://codeberg.org/ezemtsov/ewm/compare/master...scott-whitson:fix/vendor-keysym-above-unicode
-
-## 2. `cc43204` — an Output built once a second
-
-The fallback frame-callback timer fires every second and hands `send_frame` a
-zero-sized placeholder output, because `send_frame` takes a reference it never
-matches on there. The pass constructed that placeholder itself, so the
-compositor allocated an `Output` per second for the life of the session. Each
-one is logged by smithay as `Creating new Output` and dropped unused; measured
-on a running session, one line per second indefinitely.
-
-The commit keeps the first in a `OnceLock` and reuses it.
-
-**Exit condition.** Upstream builds the placeholder once.
-
-## 3. `1dac648` — Neomacs as a managed window system
+## 1. `590e5cb` — Neomacs as a managed window system
 
 EWM binds frames to outputs only for the window systems it knows:
 `ewm--managed-window-systems` is `(pgtk pwayl)`. A Neomacs frame reports `neo`
@@ -101,7 +64,7 @@ ran `ewm-start-module`, the compositor came up headless inside it, and
 `(x-open-connection "wayland")` returned `OPEN-OK`. `(ewm--window-system)`
 returned `neo` and `(featurep 'neomacs)` was `t`.
 
-## 4. `4942368` — blur behind the focused window view
+## 2. `aa1675f` — blur behind the focused window view
 
 EWM's blur (niri's port, `blur = {off, passes, offset, noise, saturation}`)
 only engages where a surface set a blur region through `ext-background-effect`,
@@ -112,14 +75,14 @@ wallpaper shows behind it -- therefore showed the wallpaper sharp.
 `blur.focused` (`ewm-blur-focused` in Lisp) blurs the whole area of the
 focused window view whether or not the client asked; unfocused views, layer
 surfaces (panels, the lock screen) and popups keep the requested-only
-behaviour. An earlier commit, `a8d77e5`, blurred every view; the focused-only
+behaviour. An earlier commit, `c8fd7ce`, blurred every view; the focused-only
 scope is what the translucent pane wanted: the active window frosted, the
 rest showing the wallpaper through.
 
 **Exit condition.** Upstream grows a rule or a config option that does the
 same.
 
-`83968c7` scopes it to the focused frame's selected pane: a Neomacs frame is
+`f1ca505` scopes it to the focused frame's selected pane: a Neomacs frame is
 one Wayland surface, so blurring the frame's whole view frosted every Emacs
 window in it alike. `focused_pane_region` reads the frame's
 `selected_entry_id` and its entry rect, and the background effect is rendered
@@ -127,6 +90,27 @@ on that rectangle only.
 
 **Verified 2026-12-27.** `blur_focused_parses_and_reaches_the_config` and
 `blur_focused_is_off_by_default` in `compositor/tests/background_effect_integration.rs`.
+
+## Retired: the vendor keysym and placeholder output commits
+
+Both were offered upstream (PRs 263 and 264 at codeberg.org/ezemtsov/ewm) and
+withdrawn on 2026-12-26, because the maintainer's replies showed each fault
+was on the Neomacs side. Both left the branch on 2026-12-27.
+
+**The vendor keysym (`ed9f438`).** The ThinkPad's assistant key is keysym
+`0x10081247`. Neomacs had no name for it and reported `key-268964423`, which
+EWM received as an integer and read as a Unicode codepoint, so the key was
+dropped. The commit read an integer above `0x10FFFF` as a keysym. GNU Emacs on
+X11 names the key `XF86Assistant`, and EWM resolves that name. Neomacs names it
+the same way since eval-exec/neomacs#1489, which is inside the pin from
+`0118a592f3` on, so the number no longer reaches EWM.
+
+**The placeholder output (`cc43204`).** The fallback frame-callback timer
+builds a zero-sized `Output` once a second, and smithay logs each one as
+`Creating new Output` at info level. The commit built it once. The log line
+only appeared because the Neomacs wrapper sets `RUST_LOG=info` by default,
+which overrides EWM's own `ewm=info,smithay=warn`. `modules/ewm.nix` now sets
+`RUST_LOG=info,smithay=warn` for the session.
 
 ## Retired: `patches/ewm-headless-backend.patch` and `patches/ewm-socket-name.patch`
 

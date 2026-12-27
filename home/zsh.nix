@@ -143,7 +143,7 @@ in
   # shell. A systemd user service does not start from a login shell, so
   # programs.zsh.sessionVariables above never reaches one — and the Emacs
   # daemon is exactly such a service. Without this, elisp that resolves
-  # $EMANIX_BIN_DIR (the EWM firefox slot) gets an empty string and expands
+  # $EMANIX_BIN_DIR gets an empty string and expands
   # to a bare relative path — and emanix-welcome.el's $EMANIX_DOTFILES read
   # would go the same way for a daemon-only session.
   #

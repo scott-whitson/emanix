@@ -105,8 +105,7 @@ in
       };
       binDir = lib.mkOption {
         # Null on a host with no consumer checkout. The helper scripts
-        # (dot-theme-set, the firefox wrapper) live in the consumer's
-        # checkout, because the distro ships no bin/; a consumer that keeps
+        # (dot-theme-set, for one) live in the consumer's checkout, because the distro ships no bin/; a consumer that keeps
         # helper scripts sets this. NOT derived from dotfilesPath, which is
         # nullable and defaults null — the distro cannot assume a consumer
         # keeps a checkout there.
