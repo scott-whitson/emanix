@@ -36,6 +36,13 @@
   (declare-function embark-bindings "embark"))
 
 (add-to-list 'load-path (locate-user-emacs-file "lisp"))
+;; Nothing loads a Nix package's autoloads file, because this Emacs does not use
+;; package.el. The build's package directories are on load-path before
+;; early-init.el runs, so this pass sits at the first point where lisp/ is
+;; reachable, ahead of every key or mode below that names a packaged command.
+;; See lisp/emanix-autoloads.el.
+(when (require 'emanix-autoloads nil :no-error)
+  (emanix-autoloads-load))
 ;; emanix-prose-mode is named by file-local variable blocks out in the org tree
 ;; (`eval: (emanix-prose-mode -1)' opts a vendor document out of prose
 ;; rendering). Those evals run whenever a file is *visited*, which includes
@@ -45,8 +52,8 @@
 ;; the database (observed 2026-09-13: two work notes gone, their stale
 ;; .stversions copies indexed in their place). The ;;;###autoload cookie in
 ;; emanix-prose.el cannot cover this -- lisp/ is only on load-path and nothing
-;; generates or loads an autoloads file for it -- so it is explicit here, for
-;; the same reason as nix-ts-mode and ghostel below.
+;; generates an autoloads file for it, so `emanix-autoloads-load' above has
+;; nothing to load -- so it is explicit here.
 (autoload 'emanix-prose-mode "emanix-prose" "Render the current buffer as prose." t)
 (setq custom-file (locate-user-emacs-file "custom.el"))
 (load custom-file :no-error)
@@ -432,9 +439,8 @@ path-specific groups from the personal layer.")
 (global-set-key (kbd "C-c d") #'dirvish)
 
 ;; --- Git ---
-;; magit loads on first use, to keep it out of startup. Nothing loads a Nix
-;; package's autoloads file, hence the explicit load.
-(load "magit-autoloads" :noerror :nomessage)
+;; magit loads on first use, to keep it out of startup. `magit-status' is an
+;; autoload that `emanix-autoloads-load' registered at the top of this file.
 (global-set-key (kbd "C-x g") #'magit-status)
 
 ;; EDITOR is emacsclient, so a `git commit' typed in a shell can be the first
@@ -476,7 +482,6 @@ path-specific groups from the personal layer.")
 ;; so a grammar dropped from packages.nix degrades to fundamental/python-mode
 ;; instead of erroring on every visit.
 (when (treesit-language-available-p 'nix)
-  (autoload 'nix-ts-mode "nix-ts-mode" "Major mode for Nix, via tree-sitter." t)
   (add-to-list 'auto-mode-alist '("\\.nix\\'" . nix-ts-mode)))
 (when (treesit-language-available-p 'python)
   (add-to-list 'major-mode-remap-alist '(python-mode . python-ts-mode)))
@@ -777,8 +782,10 @@ base name, hence the `file-name-nondirectory' before the prefix test."
   (global-set-key (kbd "C-c 0") #'emanix-prose-reset-magnification))
 
 ;; markdown-modern — modern markdown editing with inline rendering.
-;; markdown-modern-mode is not autoloaded by the Nix package; declare it
-;; explicitly so auto-mode-alist works without a prior (require '...).
+;; emacs/packages.nix builds markdown-modern with trivialBuild, which installs
+;; its files flat in site-lisp and generates no markdown-modern-autoloads.el.
+;; `emanix-autoloads-load' therefore has no file to load for it, and the
+;; command is declared here so auto-mode-alist works without a prior require.
 (autoload 'markdown-modern-mode "markdown-modern"
   "Major mode for Markdown, via tree-sitter." t)
 (add-to-list 'auto-mode-alist '("\\.md\\'" . markdown-modern-mode))
@@ -801,9 +808,9 @@ base name, hence the `file-name-nondirectory' before the prefix test."
 ;; thread. Buffer terminal and window terminal are different jobs.
 ;;
 ;; C-u C-c t = new terminal; a numeric prefix
-;; (C-1 C-c t) switches to that numbered one. Explicit autoload for the same
-;; reason as before: the nix-installed package's autoloads don't reliably reach
-;; the daemon session (observed 2026-08-04 — installed but M-x-less).
+;; (C-1 C-c t) switches to that numbered one. `ghostel' and `eat' are
+;; autoloads from the package's own autoloads file, which
+;; `emanix-autoloads-load' loads for whichever of the two this build ships.
 ;;
 ;; vterm was kept beside it as a fallback for exactly this long, on the
 ;; reasoning that ghostel puts a native module in the critical path and a
@@ -813,8 +820,7 @@ base name, hence the `file-name-nondirectory' before the prefix test."
 ;; remaining hedge is the better one and is the paragraph above: ghostty is a
 ;; separate process in a separate window, so it survives the Emacs wedge that
 ;; would take any in-Emacs terminal down with it.
-(autoload 'ghostel "ghostel" "Open a ghostel terminal buffer." t)
-(autoload 'eat "eat" "Open an eat terminal buffer." t)
+
 ;; ghostel is absent from an Emacs that cannot build a native module (see
 ;; `nativeModules' in emacs/packages.nix), which ships eat in its place. So the
 ;; key runs `emanix/terminal', which opens ghostel where its library is found,

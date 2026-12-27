@@ -19,6 +19,13 @@
 
 (add-to-list 'load-path (expand-file-name "lisp" user-emacs-directory))
 
+;; The packaged autoloads, for one reason: catppuccin's autoloads file is what
+;; puts the theme on `custom-theme-load-path', and emanix-theme below falls
+;; back to modus-vivendi without it. Declaring autoloads loads no package.
+(condition-case e
+    (when (require 'emanix-autoloads nil :no-error) (emanix-autoloads-load))
+  (error (message "fallback: autoloads failed to load: %S" e)))
+
 ;; require with :no-error returns nil for a missing file, but can still signal
 ;; on an error INSIDE the file — hence the condition-case as well.
 (dolist (feature '(emanix-ewm-slots emanix-modeline emanix-launcher emanix-theme))

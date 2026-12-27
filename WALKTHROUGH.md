@@ -313,6 +313,7 @@ compute a derivation path and build nothing. `checks/check-index.nix` asserts th
 | `hardware-gpu` | The GPU option reaches the kernel modules |
 | `theme-switch` | The theme switch works |
 | `prose` | The prose renderer works, including the drawn org table (markdown rendering belongs to `markdown-modern`, which `checks/prose.nix` does not claim) |
+| `autoloads` | `emanix-autoloads-load` loads each packaged `<pkg>-autoloads.el` on `load-path`, so packaged commands exist before their libraries load. Emacs here runs without `package.el`, which would otherwise do it |
 | `terminal` | `C-c t` opens ghostel where its library is present, `eat` on a build without native modules, and the built-in `ansi-term` after that |
 | `welcome` | The welcome buffer finds its dismissal marker and its configuration repository, and shows the EWM keys only under EWM. `emanix-ewm.el` configures no output |
 | `modeline-segments` | The extension point for the consumer works |

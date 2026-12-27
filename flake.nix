@@ -398,6 +398,10 @@
           # See checks/ewm-session-unit.nix.
           ewm-session-unit = import ./checks/ewm-session-unit.nix { inherit pkgs mkHost; };
 
+          # The loader for packaged autoloads, which package.el would otherwise
+          # load. See checks/autoloads.nix.
+          autoloads = import ./checks/autoloads.nix { pkgs = emacsPkgs; };
+
           # Which terminal C-c t opens on a build with and without ghostel.
           # See checks/terminal.nix.
           terminal = import ./checks/terminal.nix { pkgs = emacsPkgs; };
