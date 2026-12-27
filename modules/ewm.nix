@@ -154,7 +154,12 @@ let
     # comes up. Every link from here to Emacs is an exec (env, the launcher,
     # EWM's own script, the Emacs wrapper), so $! is the daemon's own PID
     # and `wait' returns the moment it exits, with its status.
+    #
+    # RUST_LOG: the Neomacs wrapper defaults it to plain `info', which
+    # replaces EWM's own filter (ewm=info,smithay=warn) and lets smithay log
+    # "Creating new Output" once a second from EWM's fallback frame timer.
     env LIBSEAT_BACKEND=logind XKB_DEFAULT_OPTIONS=ctrl:nocaps \
+      RUST_LOG=info,smithay=warn \
       NEOMACS_LOG_FILE="$_ewm_log_dir/neomacs.log" \
       /run/current-system/sw/bin/ewm >"$_ewm_log_dir/session.log" 2>&1 &
     _ewm_pid=$!
