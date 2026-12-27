@@ -33,8 +33,9 @@ commit is the patch applied with `patch`, unchanged, so the built source is the
 one the patched derivations built.
 
 On 2026-12-27 the branch gained `4942368`, `blur.focused` -- blur behind the
-focused window view, for translucent frames the client never asks blur for.
-See section 4.
+focused window view, for translucent frames the client never asks blur for --
+and `83968c7`, which narrows that blur to the selected Emacs pane inside a
+Neomacs frame (one Wayland surface, one entry per Emacs window). See section 4.
 
 ## 1. `ed9f438` — a key name reported only by number
 
@@ -117,6 +118,12 @@ rest showing the wallpaper through.
 
 **Exit condition.** Upstream grows a rule or a config option that does the
 same.
+
+`83968c7` scopes it to the focused frame's selected pane: a Neomacs frame is
+one Wayland surface, so blurring the frame's whole view frosted every Emacs
+window in it alike. `focused_pane_region` reads the frame's
+`selected_entry_id` and its entry rect, and the background effect is rendered
+on that rectangle only.
 
 **Verified 2026-12-27.** `blur_focused_parses_and_reaches_the_config` and
 `blur_focused_is_off_by_default` in `compositor/tests/background_effect_integration.rs`.
