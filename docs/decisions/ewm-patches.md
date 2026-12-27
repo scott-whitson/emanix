@@ -32,9 +32,9 @@ placeholder output) and `1dac648` (Neomacs as a managed window system). Each
 commit is the patch applied with `patch`, unchanged, so the built source is the
 one the patched derivations built.
 
-On 2026-12-27 the branch gained `a8d77e5`, `blur.always` -- blur behind every
-window view, for translucent frames the client never asks blur for. See
-section 4.
+On 2026-12-27 the branch gained `4942368`, `blur.focused` -- blur behind the
+focused window view, for translucent frames the client never asks blur for.
+See section 4.
 
 ## 1. `ed9f438` — a key name reported only by number
 
@@ -100,7 +100,7 @@ ran `ewm-start-module`, the compositor came up headless inside it, and
 `(x-open-connection "wayland")` returned `OPEN-OK`. `(ewm--window-system)`
 returned `neo` and `(featurep 'neomacs)` was `t`.
 
-## 4. `a8d77e5` — blur behind every window view
+## 4. `4942368` — blur behind the focused window view
 
 EWM's blur (niri's port, `blur = {off, passes, offset, noise, saturation}`)
 only engages where a surface set a blur region through `ext-background-effect`,
@@ -108,15 +108,18 @@ and EWM has no window rules, so a client that never asks gets no blur. A
 translucent Emacs frame -- one made see-through with `alpha-background` so a
 wallpaper shows behind it -- therefore showed the wallpaper sharp.
 
-`blur.always` (`ewm-blur-always` in Lisp) blurs the whole area of every window
-view whether or not the client asked; layer surfaces (panels, the lock screen)
-and frame popups keep the requested-only behaviour.
+`blur.focused` (`ewm-blur-focused` in Lisp) blurs the whole area of the
+focused window view whether or not the client asked; unfocused views, layer
+surfaces (panels, the lock screen) and popups keep the requested-only
+behaviour. An earlier commit, `a8d77e5`, blurred every view; the focused-only
+scope is what the translucent pane wanted: the active window frosted, the
+rest showing the wallpaper through.
 
 **Exit condition.** Upstream grows a rule or a config option that does the
 same.
 
-**Verified 2026-12-26.** `blur_always_parses_and_reaches_the_config` and
-`blur_always_is_off_by_default` in `compositor/tests/background_effect_integration.rs`.
+**Verified 2026-12-27.** `blur_focused_parses_and_reaches_the_config` and
+`blur_focused_is_off_by_default` in `compositor/tests/background_effect_integration.rs`.
 
 ## Retired: `patches/ewm-headless-backend.patch` and `patches/ewm-socket-name.patch`
 
