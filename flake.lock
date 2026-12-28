@@ -85,11 +85,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798388036,
-        "narHash": "sha256-G4vWeHurZigMiNz+dEh+WOO/IyS3nYoPX96RWiy40cw=",
-        "rev": "d14bf81293d4cbc5381bf9ec9bc2b4676ee38c5d",
+        "lastModified": 1798427439,
+        "narHash": "sha256-30fIsRrk0H/2b2+Xt7uvjYZSmiYRwb5LBBagsfHtAOk=",
+        "rev": "46399988593b2df9f7802ff5177040b060a4ebcc",
         "type": "tarball",
-        "url": "https://codeberg.org/api/v1/repos/scott-whitson/ewm/archive/d14bf81293d4cbc5381bf9ec9bc2b4676ee38c5d.tar.gz"
+        "url": "https://codeberg.org/api/v1/repos/scott-whitson/ewm/archive/46399988593b2df9f7802ff5177040b060a4ebcc.tar.gz"
       },
       "original": {
         "type": "tarball",

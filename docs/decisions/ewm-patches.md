@@ -33,9 +33,11 @@ commit is the patch applied with `patch`, unchanged, so the built source is the
 one the patched derivations built.
 
 On 2026-12-27 the branch gained `blur.focused` -- blur behind the focused
-window view, for translucent frames the client never asks blur for -- and a
-commit that narrows that blur to the selected Emacs pane inside a Neomacs frame
-(one Wayland surface, one entry per Emacs window). See section 2.
+window view, for translucent frames the client never asks blur for -- a commit
+that narrows that blur to the selected Emacs pane inside a Neomacs frame (one
+Wayland surface, one entry per Emacs window), and `4639998`, which widens the
+region again to the whole active area: the frame minus the other panes, so the
+tab bar, the mode line and the echo area share the pane's frost. See section 2.
 
 The same day the vendor keysym and placeholder output commits left the branch,
 which was rebased without them. The commits above them took new hashes:
@@ -87,6 +89,15 @@ one Wayland surface, so blurring the frame's whole view frosted every Emacs
 window in it alike. `focused_pane_region` reads the frame's
 `selected_entry_id` and its entry rect, and the background effect is rendered
 on that rectangle only.
+
+`4639998` widens that region to the whole active area. Confining it to the
+pane's text body left the frame's chrome -- the tab bar at the top, the mode
+line and header line, the echo area -- unfrosted beside a frosted pane. Lisp
+publishes each window's whole box (`:ox :oy :ow :oh`, from
+`window-pixel-edges`), and `focused_blur_regions` subtracts the *other*
+windows' boxes from the frame: the top bar, the active pane with its own
+chrome, the bottom bar, in as many rectangles as the subtraction yields. Each
+rectangle renders as its own namespaced framebuffer effect.
 
 **Verified 2026-12-27.** `blur_focused_parses_and_reaches_the_config` and
 `blur_focused_is_off_by_default` in `compositor/tests/background_effect_integration.rs`.
