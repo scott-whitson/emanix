@@ -418,6 +418,31 @@ path-specific groups from the personal layer.")
 (dolist (mode '(ghostel-mode eat-mode term-mode))
   (add-to-list 'meow-mode-state-list (cons mode 'insert)))
 
+;; eat has no such escape hatch on one key, so there ESC goes to the terminal
+;; program (powertop's quit, vim's normal state) while eat is forwarding keys.
+;; In `eat-emacs-mode' (`C-c C-e'), where the buffer is ordinary text, ESC
+;; stays `meow-insert-exit'.
+(defun emanix/eat-send-escape ()
+  "Send ESC to the program in this eat terminal."
+  (interactive)
+  (eat-self-input 1 ?\e))
+
+(defun emanix/eat-pass-escape ()
+  "Let ESC reach the terminal program in this eat buffer."
+  (let ((map (make-sparse-keymap)))
+    (set-keymap-parent map meow-insert-state-keymap)
+    (define-key map (kbd "<escape>")
+                '(menu-item "" emanix/eat-send-escape
+                            :filter (lambda (cmd)
+                                      (if (or (bound-and-true-p eat--semi-char-mode)
+                                              (bound-and-true-p eat--char-mode))
+                                          cmd
+                                        #'meow-insert-exit))))
+    (setq-local minor-mode-overriding-map-alist
+                (cons (cons 'meow-insert-mode map)
+                      minor-mode-overriding-map-alist))))
+(add-hook 'eat-mode-hook #'emanix/eat-pass-escape)
+
 (meow-global-mode 1)
 
 ;; --- Files: dired + dirvish ---
