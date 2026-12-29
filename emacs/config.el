@@ -828,6 +828,10 @@ base name, hence the `file-name-nondirectory' before the prefix test."
 ;; if lisp/emanix-terminal.el failed to load.
 (global-set-key (kbd "C-c t") (if (fboundp 'emanix/terminal) #'emanix/terminal #'ghostel))
 
+;; Typing `exit' in an eat terminal kills its buffer too. eat's default leaves
+;; a dead buffer behind, saying the process has exited.
+(setopt eat-kill-buffer-on-exit t)
+
 ;; Keep TUI symbols on the character grid (Claude Code, 2026-08-04).
 ;; Measured against the 9px cell of JetBrainsMono Nerd Font, Claude Code emits
 ;; several symbols that render 11-14px wide, shoving the rest of the line right:
