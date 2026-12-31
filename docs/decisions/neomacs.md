@@ -144,15 +144,31 @@ revision, and following ours would force an expensive source rebuild. `nixpkgs`
 and `home-manager` DO follow, like every other input, so flake.lock gains no
 second node for either.
 
-## The input is upstream
+## The input is the owner's fork, for one fix
 
-`flake.nix` takes Neomacs from `github:eval-exec/neomacs`. Until 2026-12-23 it
-took the owner's fork, branch `emanix-late-gui`: an upstream revision with the
-late-connection series committed on top. That series merged upstream as #991
-and #1205. The fork branch also carried a fix that frees killed buffers in
-automatic collections; upstream fixed the same fault in #1211.
+`flake.nix` takes Neomacs from `github:scott-whitson/neomacs`, branch
+`fix/tty-presentation-retire`: upstream `f568443dba` with one commit on top,
+`a9db307e95`.
 
-`nix flake update neomacs` moves the input to the current upstream `main`.
+Neomacs keeps the Lisp strings of a tab bar as GC roots until the display that
+shows them is replaced. Up to `f568443dba`, a terminal frame never released the
+strings it replaced. A GUI session with a terminal client attached gained roots
+at every terminal redisplay, and each collection took longer. A collection stops
+the editor, so the keyboard stops with it. With the revision pinned before this
+one, an isolated session with a terminal client went from 20 roots to 8829 in 10
+seconds at 20 redisplays a second. The same session without the client stayed
+under 40.
+
+`NEOVM_GC_TRACE=1` prints the count at each collection, as `command_loop=`.
+
+When upstream has the fix, set the input back to `github:eval-exec/neomacs` and
+run `nix flake update neomacs`.
+
+The input was a fork once before. Until 2026-12-23 it took the branch
+`emanix-late-gui`: an upstream revision with the late-connection series
+committed on top. That series merged upstream as #991 and #1205. The branch also
+carried a fix that frees killed buffers in automatic collections; upstream fixed
+the same fault in #1211.
 
 ## Exit conditions
 

@@ -77,10 +77,11 @@
     # distribution because a consumer that must name a variant cannot add one.
     # See docs/decisions/neomacs.md for the EWM incompatibility and the pins.
     neomacs = {
-      # Upstream. The late-connection series that lets an EWM daemon open its
-      # graphical connection after startup merged there as #991 and #1205.
+      # The owner's fork: upstream f568443dba plus one commit, which releases
+      # the mouse targets a terminal frame replaces. Return to
+      # github:eval-exec/neomacs once upstream has that fix.
       # See docs/decisions/neomacs.md.
-      url = "github:eval-exec/neomacs";
+      url = "github:scott-whitson/neomacs?ref=fix/tty-presentation-retire";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.home-manager.follows = "home-manager";
     };
