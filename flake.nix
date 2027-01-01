@@ -77,11 +77,7 @@
     # distribution because a consumer that must name a variant cannot add one.
     # See docs/decisions/neomacs.md for the EWM incompatibility and the pins.
     neomacs = {
-      # The owner's fork: upstream f568443dba plus one commit, which releases
-      # the mouse targets a terminal frame replaces. Return to
-      # github:eval-exec/neomacs once upstream has that fix.
-      # See docs/decisions/neomacs.md.
-      url = "github:scott-whitson/neomacs?ref=fix/tty-presentation-retire";
+      url = "github:eval-exec/neomacs";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.home-manager.follows = "home-manager";
     };

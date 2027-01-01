@@ -152,16 +152,15 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1798728689,
-        "narHash": "sha256-iu29LqkOn8utywBaOUO6SG1b6HJ3qJJ9uBUaXWZ8RI4=",
-        "owner": "scott-whitson",
+        "lastModified": 1798763498,
+        "narHash": "sha256-LyuUP8igr3yqxyYKwkIkCdW7PP7yi/Qyf1nvzDlWeJA=",
+        "owner": "eval-exec",
         "repo": "neomacs",
-        "rev": "a9db307e95a535620dae59605495cdac9037850d",
+        "rev": "2575d9fc2208f945154011b925c2df9bffc3ec39",
         "type": "github"
       },
       "original": {
-        "owner": "scott-whitson",
-        "ref": "fix/tty-presentation-retire",
+        "owner": "eval-exec",
         "repo": "neomacs",
         "type": "github"
       }

@@ -1,6 +1,6 @@
 # The Neomacs base: Emacs with its C core reimplemented in Rust and a wgpu
 # display engine. The third value of emanix.emacs.base, beside emacs/pwayl.nix
-# (the EWM tier's GPU build) and pkgs.emacs-unstable-pgtk (everything else).
+# (the EWM tier's GPU build) and pkgs.emacs31-pgtk (everything else).
 #
 # It is the EWM host's Emacs as well as the standalone one. EWM presents its
 # frames through pwayl's window system, and Neomacs reaches EWM's compositor
@@ -8,8 +8,8 @@
 # the compositor up inside it, and the first graphical frame opens the
 # connection. See docs/decisions/neomacs.md.
 #
-# That path is upstream since eval-exec/neomacs#991 and #1205. flake.nix takes
-# Neomacs from the owner's fork, which is upstream plus one fix.
+# That path is upstream since eval-exec/neomacs#991 and #1205, and flake.nix
+# takes Neomacs from there.
 { pkgs, neomacs, ... }:
 
 let
