@@ -1,31 +1,20 @@
 ;;; emanix-ewm.el --- EWM session glue -*- lexical-binding: t; -*-
 
-;; Loaded by config.el's `with-eval-after-load 'ewm', i.e. only when emacs IS
-;; the compositor: `ewm' is required by --eval after init, so (featurep 'ewm)
-;; is still nil while init runs. Session helpers that must run as emacs subprocesses so they inherit
-;; WAYLAND_DISPLAY and end with the session.
+;; Loaded from config.el's `with-eval-after-load 'ewm', so only where Emacs is
+;; the compositor.
 
-;; PrintScreen's capture command and binding, kept in its own file so its unit
-;; tests can load it without this file's EWM side effects.
 (require 'emanix-ewm-screenshot)
 
-;; The host clipboard bridge for the nested backend, in its own file for the
-;; same reason.  EWM installs its clipboard functions in `ewm--setup', which
-;; runs after this file loads, so the bridge goes on after it.
+;; EWM installs its clipboard functions in `ewm--setup', after this file loads.
 (require 'emanix-ewm-clipboard)
 (advice-add 'ewm--setup :after #'emanix/ewm-clipboard--enable)
 (advice-add 'ewm--teardown :after #'emanix/ewm-clipboard--disable)
-
-(defconst emanix/ewm--retry-delays '("2 sec" "4 sec" "6 sec" "10 sec" "15 sec")
-  "Delays at which `emanix/ewm-start-swayidle' and the touchpad are retried.
-The compositor, and the devices it enumerates, are not up when this loads.")
 
 (defvar emanix/ewm--swayidle nil
   "The swayidle process, if running.")
 
 (defun emanix/ewm-start-swayidle ()
-  "Start swayidle: lock on suspend (lid close) and on loginctl lock-session.
-Idempotent; safe to call from init on every start."
+  "Start swayidle, which locks on suspend and on loginctl lock-session."
   (when (and (executable-find "swayidle")
              (not (process-live-p emanix/ewm--swayidle)))
     (with-demoted-errors "emanix swayidle: %S"
@@ -36,93 +25,35 @@ Idempotent; safe to call from init on every start."
                                      "lock" "swaylock -f")
                           :noquery t)))))
 
-;; Retry ladder, exactly as the touchpad applier below uses, and for the same
-;; reason: at load time the compositor is not up yet. `swayidle -w'
-;; connects to WAYLAND_DISPLAY and EXITS when it cannot — "Unable to connect to
-;; the compositor" — so the single load-time call started a process that died
-;; at once, leaving NO lock on lid-close and none on `loginctl lock-session'.
-;;
-;; Measured 2026-09-02 on the EWM reference host, after a rebuild and reboot: swayidle absent
-;; from the process table entirely, while starting it by hand against the live
-;; compositor worked first time (status=run). The `process-live-p' guard makes
-;; every later rung a no-op once one has taken, and a rung that fires before
-;; the compositor is simply another no-op.
-(emanix/ewm-start-swayidle)
-(dolist (secs emanix/ewm--retry-delays)
-  (run-at-time secs nil #'emanix/ewm-start-swayidle))
-
-;; Input devices — libinput defaults tap-to-click OFF; setopt (not setq) runs
-;; the compositor's input refresh. Touchpad only: keyboard xkb options
-;; (CapsLock->Control) come from XKB_DEFAULT_OPTIONS in ewm.nix, never here —
-;; a (keyboard :xkb-options ...) entry makes the setter error on the live
-;; keymap rebuild. See `ewm-input-config' doc for the full option set.
-;;
-;; CRITICAL — why this is guarded: at
-;; compositor start the touchpad has not enumerated yet, and the
-;; `ewm-input-config' setter THROWS on the absent device. This file is pulled
-;; in with `require', so an unguarded throw aborts the entire load — the retry
-;; ladder never gets scheduled and `provide' never runs, leaving
-;; (fboundp 'emanix/ewm-start-swayidle) => nil and tap silently unconfigured
-;; (only a manual re-setopt after login fixed it). So: (1) every apply is
-;; wrapped in `with-demoted-errors' so a not-yet-ready device is a no-op, not a
-;; fatal abort; (2) we build a FRESH list each call so the setter
-;; can never eq-skip an unchanged value. An early attempt on the ladder is
-;; harmless; a later one lands once the device appears.
 (defun emanix/ewm-apply-touchpad ()
-  "Enable tap-to-click + natural scroll; ignore a not-yet-ready touchpad."
+  "Enable tap-to-click and natural scroll; ignore a not-yet-ready touchpad."
+  ;; `setopt' runs the compositor's input refresh, and a fresh list keeps the
+  ;; setter from skipping an unchanged value.
   (with-demoted-errors "emanix touchpad: %S"
     (setopt ewm-input-config (list (list 'touchpad :tap t :natural-scroll t)))))
 
-(emanix/ewm-apply-touchpad)
-(dolist (secs emanix/ewm--retry-delays)
-  (run-at-time secs nil #'emanix/ewm-apply-touchpad))
+;; The compositor and its devices are not up when this loads: swayidle exits
+;; when it cannot connect and the touchpad setter signals on an absent device.
+;; So both run now and again on a retry ladder.
+(dolist (fn '(emanix/ewm-start-swayidle emanix/ewm-apply-touchpad))
+  (funcall fn)
+  (dolist (secs '("2 sec" "4 sec" "6 sec" "10 sec" "15 sec"))
+    (run-at-time secs nil fn)))
 
-;;; Keep CLI polls out of the activation-token path -------------------------
-
-;; EWM advises `start-process' and `make-process' to inject
-;; XDG_ACTIVATION_TOKEN into every spawned process, so a launched GUI app can
-;; request focus, and it LOGS a line per token. The tab-bar modeline polls
-;; volume through `make-process' -- a CLI poll, not an app launch. The token
-;; is meaningless for it, and one log line per poll is not: measured 2026-09-20
-;; on the EWM reference host at 8 spawns per 12 seconds (the then-3s interval
-;; times two probes, volume and wifi), roughly 57,000 journal lines a day.
-;;
-;; Wifi no longer forks at all -- it reads sysfs -- and volume moved to its
-;; own slower timer, so the modeline is quiet now. The mechanism stays because
-;; the same mistake is one `make-process' away, and because a consumer's own
-;; pollers are the same shape.
-;;
-;; This wraps the injector rather than removing EWM's advice, because EWM
-;; installs that advice from `ewm-start-module' and would put it back. The
-;; spawn function and its arguments arrive as the first two elements of ARGS
-;; -- `ewm--inject-activation-token' has signature (ORIG-FUN &REST ARGS) -- so
-;; a poll can be spawned through the ORIGINAL function with no token at all.
-;; Everything that is not a modeline poll is unchanged, focus-on-launch
-;; included.
+;; EWM advises process creation to inject XDG_ACTIVATION_TOKEN and logs a line
+;; per token. A CLI poll has no window to focus, so it skips both.
 (defvar emanix/ewm--no-token-process-prefixes
   '("emanix-modeline-" "emanix-clipboard-")
   "Process-name prefixes that must not get an XDG activation token.
-Each entry is matched with `string-prefix-p' against the spawned process's
-name.  A match is spawned directly, skipping the token AND the journal line
-EWM logs for one.
-
-This is the CONSUMER extension point.  The distribution lists only the
-processes it polls itself; a consuming flake adds its own from personal.el
-with `add-to-list', because a distribution that names one consumer's
-processes is exactly the boundary this list exists to keep.  A token is for
-a launched GUI app to request focus, and a poll has no window to focus.")
+A consumer adds its own pollers from personal.el with `add-to-list'.")
 
 (defun emanix/ewm--spawn-name (spawn-args)
-  "Process name for a `start-process'/`make-process' SPAWN-ARGS list, or nil.
-`make-process' takes its arguments as one keyword plist, so SPAWN-ARGS
-ITSELF is the plist and the name is its `:name' entry; `start-process'
-takes NAME as its first positional argument."
+  "Process name for a `start-process'/`make-process' SPAWN-ARGS list, or nil."
   (cond ((plistp spawn-args) (plist-get spawn-args :name))
         ((stringp (car spawn-args)) (car spawn-args))))
 
 (defun emanix/ewm--spawn-without-token-for-polls (orig &rest args)
-  "Run ORIG, or spawn directly when ARGS name a process we poll ourselves.
-Bypassing ORIG is what skips both the token and EWM's log line for it."
+  "Run ORIG, or spawn directly when ARGS name a process we poll ourselves."
   (let* ((spawn-fn (car args))
          (spawn-args (cdr args))
          (name (emanix/ewm--spawn-name spawn-args)))
@@ -132,47 +63,25 @@ Bypassing ORIG is what skips both the token and EWM's log line for it."
         (apply spawn-fn spawn-args)
       (apply orig args))))
 
-(with-eval-after-load 'ewm
-  (unless (advice-member-p #'emanix/ewm--spawn-without-token-for-polls
-                           'ewm--inject-activation-token)
-    (advice-add 'ewm--inject-activation-token :around
-                #'emanix/ewm--spawn-without-token-for-polls)))
+;; Wrap the injector: EWM re-adds its own advice from `ewm-start-module'.
+(advice-add 'ewm--inject-activation-token :around
+            #'emanix/ewm--spawn-without-token-for-polls)
 
 (defun emanix/ewm-restart ()
   "Save every file buffer, then exit with status 15 so the session relaunches.
-
-No reboot is needed.  Status 15 is EWM's own restart request (`ewm-restart'):
-the session script passes it on, a session unit restarts on it, and a tty1
-login ends, which with autologin on logs straight back in.
-
-Why not `ewm-restart' or `save-buffers-kill-emacs': both prompt once per
-modified buffer and again per buffer with a live process, which on a daemon
-that has been up for days is a long interactive walk.  This saves file buffers
-unattended and then calls `kill-emacs', which runs `kill-emacs-hook' but asks
-nothing.
-
-The trade-off, stated plainly: live processes (ghostel shells, running agents)
-are terminated without a prompt.  Anything unsaved that is NOT a file buffer
-is lost.  That is the intended bargain for a deliberate restart.
-
-Recovery: the session script writes a marker to
-$XDG_RUNTIME_DIR/ewm-flap (falling back to /run/user/$(id -u)) when a session
-ends within 15s of its launch with any status but 15.  The next tty1 login
-then drops to a plain shell instead of looping.  The marker holds the status —
-read it with `cat', then remove the file and log out to re-arm."
+Live processes end without a prompt, and unsaved non-file buffers are lost.
+See docs/decisions/ewm-session-unit.md."
   (interactive)
   (when (yes-or-no-p "Restart EWM — save file buffers and end the session? ")
     (save-some-buffers t)
-    ;; Neomacs loses the status when EWM's exit hook closes the last window
-    ;; (measured 2026-12-24: `(kill-emacs 15)' exits 0), so the session script
-    ;; also takes this marker as a restart request.
+    ;; Neomacs loses the exit status, so the session script also takes this
+    ;; marker as a restart request.
     (write-region "" nil (expand-file-name
                           "ewm-restart"
                           (or (getenv "XDG_RUNTIME_DIR")
                               (format "/run/user/%d" (user-uid))))
                   nil 'silent)
-    ;; An error in a hook aborts `kill-emacs' after the display is gone, which
-    ;; leaves a daemon nobody can reach.  Finish the exit without the hooks.
+    ;; A hook error would abort the exit after the display is gone.
     (condition-case nil
         (kill-emacs 15)
       (error (let ((kill-emacs-hook nil))

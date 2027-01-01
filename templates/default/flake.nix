@@ -1,18 +1,11 @@
 {
   description = "An emanix host";
 
+  # nixpkgs and disko are the revisions emanix was checked against.
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
-    nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixos-unstable";
-    emanix = {
-      url = "github:scott-whitson/emanix";
-      inputs.nixpkgs.follows = "nixpkgs";
-      inputs.nixpkgs-unstable.follows = "nixpkgs-unstable";
-    };
-    disko = {
-      url = "github:nix-community/disko";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
+    emanix.url = "github:scott-whitson/emanix";
+    nixpkgs.follows = "emanix/nixpkgs";
+    disko.follows = "emanix/disko";
   };
 
   outputs = { nixpkgs, emanix, disko, ... }:

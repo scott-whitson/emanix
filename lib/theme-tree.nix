@@ -1,33 +1,21 @@
-# The runtime theme tree — one directory per palette, containing every file
-# the elisp theme switcher reads at switch time.
-#
-# Until 2026-08-18 this tree was 32 files committed in the CONSUMER repo,
-# produced by bin/gen-theme-dir.py which read this flake's palettes over
-# `nix eval`. One source, one committed derivative, and after the
-# distro/consumer split the pipeline could not even be run — the generator
-# looked for ./lib/themes.nix in a repo that no longer had it. The distro holds
-# every input, so it produces the tree itself.
+# The runtime theme tree: one directory per palette, with every file the elisp
+# theme switcher reads at switch time.
 { pkgs, lib ? pkgs.lib }:
 let
-  themeLib = import ./themes.nix { inherit pkgs lib; };
+  t = import ./themes.nix { inherit pkgs lib; };
 
   mkThemeDir = name: palette:
-    let t = themeLib.mkTheme name palette; in
     pkgs.runCommand "emanix-theme-${name}" { } ''
       mkdir -p $out
-      cp ${pkgs.writeText "colors.toml" t.colorsToml}   $out/colors.toml
-      cp ${pkgs.writeText "gtk.conf" t.gtk}             $out/gtk.conf
-      cp ${pkgs.writeText "btop.theme" t.btop}          $out/btop.theme
-      cp ${pkgs.writeText "swaylock.conf" t.swaylock}   $out/swaylock.conf
-      # What makes Emacs render this palette instead of its own colours. Read
-      # by emanix-theme.el; generated here rather than written per theme so
-      # that adding a palette is the only step.
-      cp ${pkgs.writeText "emacs-overrides.el" t.modus} $out/emacs-overrides.el
-      printf '%s\n' ${lib.escapeShellArg t.variant}     > $out/variant
+      cp ${pkgs.writeText "gtk.conf" (t.gtk name palette)} $out/gtk.conf
+      cp ${pkgs.writeText "btop.theme" (t.btop palette)} $out/btop.theme
+      cp ${pkgs.writeText "swaylock.conf" (t.swaylock palette)} $out/swaylock.conf
+      cp ${pkgs.writeText "emacs-overrides.el" (t.modus palette)} $out/emacs-overrides.el
+      printf '%s\n' ${lib.escapeShellArg palette.variant} > $out/variant
       printf '%s\n' ${lib.escapeShellArg palette.emacsTheme} > $out/emacs-theme
     '';
 in
 pkgs.runCommand "emanix-themes" { } (''
   mkdir -p $out
 '' + lib.concatStringsSep "\n"
-  (lib.mapAttrsToList (n: p: "cp -r ${mkThemeDir n p} $out/${n}") themeLib.palettes))
+  (lib.mapAttrsToList (n: p: "cp -r ${mkThemeDir n p} $out/${n}") t.palettes))

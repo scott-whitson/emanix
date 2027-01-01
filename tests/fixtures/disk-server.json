@@ -40,12 +40,6 @@
                                         "noatime"
                                     ],
                                     "mountpoint": "/nix"
-                                },
-                                "@srv-data": {
-                                    "mountOptions": [
-                                        "compress=zstd"
-                                    ],
-                                    "mountpoint": "/home/srv-data"
                                 }
                             },
                             "type": "btrfs"

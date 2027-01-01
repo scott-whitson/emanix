@@ -1,36 +1,19 @@
 #!/usr/bin/env bash
-# fresh-emanix-install — one-shot NixOS installer for an emanix host.
+# fresh-emanix-install installs an emanix host from the emanix installer ISO.
 #
-# Usage (in the emanix installer ISO, or any NixOS live ISO):
 #   sudo fresh-emanix-install [host] [--disk /dev/X] [--check-only]
 #
-# Unattended: the prompts read stdin, and the password step takes its password
-# from the environment, so a whole install can run with no terminal at all:
-#   read -rsp 'password for the new user: ' EMANIX_USER_PASSWORD; echo
+# A host the flake declares is installed from the flake, with its host key read
+# from a <host>-keys/ directory beside the repo. With no host, or an unknown
+# one, the script asks for the details and generates the host from
+# templates/default. --check-only prints the preflight checklist and exits.
+#
+# Unattended: the answers are read from stdin and the password from the
+# environment. disko prompts for a LUKS passphrase, so answer n to LUKS.
 #   export EMANIX_USER_PASSWORD
 #   printf 'host\nuser\nn\n\n\n\nyes\n' | sudo -E fresh-emanix-install
-# The password is moved out of the environment before the FIRST child starts,
-# and it reaches chpasswd on a pipe rather than in argv. LUKS=yes still prompts
-# (disko asks for the passphrase), so an unattended install answers n there.
-#
-# The host is required. The repo is located automatically (EMANIX_REPO, the
-# script's parent, /etc/emanix/flake on the ISO, or common mounts); the
-# host key comes from a <host>-keys/ dir beside the repo -- a removable medium,
-# never the image, whose store is world readable -- or a prompt; the target disk
-# is auto-detected (largest non-removable
-# device with no mounted partitions) unless --disk is given. --check-only
-# prints the preflight checklist and exits without touching anything.
-#
-# Automates: preflight -> disko -> inject host key -> nixos-install
-# -> set password -> reboot.
 set -euo pipefail
 
-# Same figlet `slant' art as the scratch buffer's banner
-# (emacs/config.el) so the installer and the desktop
-# introduce themselves with one face. Pasted, not shelled out: figlet is not on
-# the ISO and this must not depend on it. Regenerate with:
-#   nix run nixpkgs#figlet -- -f slant Emanix
-# Quoted heredoc, so the backslashes and backticks in the art stay literal.
 banner() {
   printf '\033[1;36m'
   cat <<'FIGLET'
@@ -45,176 +28,68 @@ FIGLET
 }
 
 say()  { printf '\n\033[1;36m==>\033[0m %s\n' "$*"; }
-# Numbered variant for the stages of an install. A long compile at stage 5 of 7
-# reads as progress; the same compile with no denominator reads as a hang.
-# Mode-dependent on purpose. interactive runs: lock, partition, host key,
-# install, passwd. prestaged runs: partition, inject key, install, passwd.
-# copy_staged_flake is deliberately NOT counted -- it warns and returns 0 when
-# $REPO is the distro itself, which is exactly the interactive-from-emanix-ISO
-# case, so it is not a stage that reliably happens. A denominator that
-# overcounts is worse than none: it ends at 5/6 and reads as an aborted run.
-STEP_TOTAL=0
-STEP_N=0
-step() { STEP_N=$((STEP_N + 1)); printf '\n\033[1;36m==> [%d/%d]\033[0m %s\n' "$STEP_N" "$STEP_TOTAL" "$*"; }
 warn() { printf '\033[1;33mWARNING:\033[0m %s\n' "$*"; }
 die()  { printf '\n\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
-# Leave the disk retryable. disko mounts /mnt and opens LUKS as `cryptroot`
-# before nixos-install runs; if that build fails, an untrapped exit leaves both
-# in place -- and the NEXT run cannot recover, because resolve_disk skips any
-# device with mounted partitions, so the target becomes invisible and the run
-# dies at "preflight failed: disk". The first failure makes the second attempt
-# impossible, which is the worst property an installer can have.
-#
-# Suppressed on success: some flows reboot from a mounted /mnt, and a trap that
-# fires on the happy path is its own bug.
-INSTALL_OK=0
-# Set the moment nixos-install returns, and never unset. INSTALL_OK marks "this
-# run finished"; SYSTEM_INSTALLED marks "there is now a working machine on the
-# table". Between the two, several steps still run with the trap armed --
-# passwd, copy_staged_flake, their chown -- and any of them can exit non-zero
-# under set -e. Those failures DO still want /mnt unmounted, but telling the
-# operator to re-run the installer would repartition a perfectly good machine
-# over a mistyped password confirmation.
-SYSTEM_INSTALLED=0
+INSTALL_OK=0       # the run finished
+SYSTEM_INSTALLED=0 # nixos-install returned: a working machine exists
+
+# resolve_disk skips a disk with anything mounted or swapped on, so a failed
+# run must release the target or the retry cannot see it.
 cleanup_target() {
   [ "$INSTALL_OK" -eq 1 ] && return 0
-  # Nothing mounted means nothing to do -- a preflight abort must stay silent.
   mountpoint -q /mnt 2>/dev/null || return 0
   if [ "$SYSTEM_INSTALLED" -eq 1 ]; then
     warn "${FLAKE_HOST:-this machine} IS INSTALLED — nixos-install succeeded and
 only a step after it failed. Do NOT re-run this installer: it would repartition
-a working machine. Unmounting /mnt, then reboot into the installed system and
-finish the remaining step by hand (the error above says which)."
+a working machine. Unmounting /mnt. To finish the step named above, mount the
+target again from this ISO (disko --mode mount against this host's flake, or
+mount the root filesystem by hand), or reboot into the installed system."
   else
     warn "install did not complete — unmounting /mnt so a retry can see the disk."
   fi
-  # swapoff BEFORE the unmount, or the retry is still blind. lib/disk.nix emits
-  # a real swap PARTITION whenever swapSize != "0", and disko's mount step runs
-  # swapon on it -- so after a failed nixos-install the target still has an
-  # active swap. resolve_disk skips any device whose `lsblk -no MOUNTPOINTS`
-  # produces output, and lsblk prints "[SWAP]" for exactly that. The disk stays
-  # invisible and the retry dies at "preflight failed: disk", which is the one
-  # failure this trap exists to prevent -- while the trap's own message claims
-  # it was prevented.
-  #
-  # -a rather than the specific device: the trap cannot know which partition
-  # disko chose (or whether the layout used a swapfile inside /mnt, which would
-  # also block the umount below), and the live ISO losing its own swap during
-  # an abort costs nothing.
+  # -a: disko may have enabled a swap partition, and lsblk reports it as in use.
   swapoff -a 2>/dev/null || true
   umount -R /mnt 2>/dev/null || true
   cryptsetup close cryptroot 2>/dev/null || true
-  # "so a retry can see the disk" is a promise, not an observation: umount -R
-  # can fail on a busy mount and its failure is swallowed above. Check, rather
-  # than let the operator hit "preflight failed: disk" on the retry with
-  # nothing in the first run's output to explain it.
   if mountpoint -q /mnt 2>/dev/null; then
-    warn "/mnt is STILL mounted — the unmount did not succeed, something is
-holding it open. A retry will NOT see the target disk until that is cleared:
-run 'umount -R /mnt' by hand (fuser -m /mnt finds the holder), or reboot the
-ISO."
+    warn "/mnt is STILL mounted — something is holding it open. A retry will NOT
+see the target disk until that is cleared: run 'umount -R /mnt' by hand
+(fuser -m /mnt finds the holder), or reboot the ISO."
   fi
 }
-# A signal must clean up AND STOP. `trap cleanup_target HUP INT TERM` on its own
-# would unmount /mnt and then RESUME the install it had just detached from -- a
-# trap for these signals returns to where it was -- so the install would carry
-# on writing into a target that is no longer mounted, which is worse than the
-# bug being fixed. The handler exits instead; the EXIT trap then runs
-# cleanup_target a second time, which is harmless because it returns at once
-# when /mnt is gone.
-#
-# Measured 2026-10-26: a run killed with SIGHUP left /mnt mounted, and the next
-# run's disk auto-detection skips devices with mounted partitions, so the target
-# went invisible and the retry died at "preflight failed: disk".
-# Written as a multi-line function, not a one-liner: the test harness extracts
-# functions by brace depth, and a one-liner never closes the range, so it would
-# swallow the rest of the script (the file's own comment on extract_fn says so).
-on_signal() {
-  cleanup_target
-  exit 1
-}
-trap cleanup_target EXIT
-trap on_signal HUP INT TERM
+# A signal trap returns to the interrupted command, so the handler must exit or
+# the install would carry on writing into an unmounted target.
+on_signal() { cleanup_target; exit 1; }
 
-# --- Args: [host] [--disk /dev/X | positional] [--check-only] ----------------
-FLAKE_HOST=""
-DISK=""
-CHECK_ONLY=0
-args=("$@")
-i=0
-while [ "$i" -lt "${#args[@]}" ]; do
-  a="${args[$i]}"
-  case "$a" in
-    --check-only) CHECK_ONLY=1 ;;
-    --disk)
-      i=$((i + 1))
-      DISK="${args[$i]:-}"
-      [ -n "$DISK" ] || die "--disk needs a value."
-      ;;
-    --disk=*) DISK="${a#--disk=}" ;;
-    -*) die "unknown option: $a" ;;
-    *)
-      if [ -z "$FLAKE_HOST" ]; then FLAKE_HOST="$a"; else DISK="${DISK:-$a}"; fi
-      ;;
-  esac
-  i=$((i + 1))
-done
-# A missing host is no longer an error: it means "install a machine this flake
-# has never heard of", which is the only mode a stranger can use. The host
-# argument is still how the existing fleet installs, and that path is
-# untouched below.
-MODE=prestaged
-validate_hostname() {
-  # RFC 1123: lowercase alphanumeric and hyphen, no leading/trailing hyphen,
-  # 1-63 chars. Rejected here rather than by nixos-install, which fails much
-  # later and less clearly.
-  printf '%s' "$1" | grep -qE '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
+# These values reach a Nix string literal or a `bash -c` string in the chroot.
+validate_name() { [[ "$1" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; }
+# "0G" is not "0": mkDisk would create a zero-length swap partition.
+validate_swapsize() { [[ "$1" =~ ^(0|[1-9][0-9]*[MG])$ ]]; }
+validate_gpu() { [[ "$1" =~ ^(amd|intel|none)$ ]]; }
+
+# ask VAR PROMPT DEFAULT VALIDATOR HINT: prompt until the answer validates.
+ask() {
+  local a
+  while :; do
+    read -rp "$2" a
+    a="${a:-$3}"
+    "$4" "$a" && break
+    warn "$5"
+  done
+  printf -v "$1" '%s' "$a"
 }
 
-# Same character class as a hostname, and the same reason: this value reaches a
-# `bash -c` string in the chroot. Named separately from validate_hostname so
-# the call sites read correctly.
-validate_username() { validate_hostname "$1"; }
+online() { ping -c1 -W4 cache.nixos.org >/dev/null 2>&1; }
 
-known_hosts() {
-  # Ask the flake rather than keeping a list here; a list is a thing that
-  # drifts. Failure to evaluate means an unusable repo, so it is fatal.
-  nix eval --raw "$REPO#nixosConfigurations" \
-    --apply 'cfgs: builtins.concatStringsSep " " (builtins.attrNames cfgs)' \
-    2>/dev/null
-}
-
-# --- The unattended password, out of the environment before any child ----------
-# `sudo -E` exports EMANIX_USER_PASSWORD into this process, so every child would
-# inherit it and any process could read it back from /proc/<pid>/environ. The
-# children here are root, and there are a lot of them before the password step:
-# lsblk, find, nix flake lock, disko, nixos-install, nixos-enter.
-#
-# So it is taken into a shell variable and unset HERE, at the top of the flow.
-# `pw_from_env` is a plain assignment, never exported, so the value stays in this
-# process's memory. Measured 2026-10-29 by an independent review: the first
-# version unset it inside the password step, which runs at 5 of 5, and the
-# promise in the comment there was false for every child that had already run.
-capture_password() {
-  pw_from_env="${EMANIX_USER_PASSWORD:-}"
-  unset EMANIX_USER_PASSWORD
-}
-capture_password
-
-# --- Locate the repo ----------------------------------------------------------
 resolve_repo() {
+  local self cand
   if [ -n "${EMANIX_REPO:-}" ] && [ -f "$EMANIX_REPO/flake.nix" ]; then
     REPO="$EMANIX_REPO"
     return
   fi
-  SELF="$(realpath "${BASH_SOURCE[0]}")"
-  if [ -f "$(dirname "$(dirname "$SELF")")/flake.nix" ]; then
-    REPO="$(dirname "$(dirname "$SELF")")"
-    return
-  fi
-  for cand in /etc/emanix/flake /mnt/flake /run/media/*/*/flake /media/*/flake; do
-    # shellcheck disable=SC2086 # globs are the point of the bounded scan
+  self="$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")"
+  for cand in "$self" /etc/emanix/flake /mnt/flake /run/media/*/*/flake /media/*/flake; do
     [ -f "$cand/flake.nix" ] && { REPO="$cand"; return; }
   done
   die "could not locate the emanix flake. Tried: \$EMANIX_REPO, the script's
@@ -222,168 +97,54 @@ parent, /etc/emanix/flake, /mnt/flake, /run/media/*/*/flake,
 /media/*/flake. Set EMANIX_REPO to the repo path and re-run."
 }
 
-# --- Locate the host key (staged dir beside the repo -> prompt) ---------------
-# Sets KEY_DIR, or leaves it empty (check-only reports; real mode dies later).
-#
-# There is deliberately NO /etc/emanix/keys branch: nothing in the distribution
-# bakes a key into the image any more, because a key in an image is a key in
-# /nix/store, which is world readable. Keys come from a removable medium the
-# operator mounts, or from a prompt; an ISO built without them still installs,
-# minting the target's host key instead.
+# Sets KEY_DIR to the directory holding the staged host key, or leaves it empty.
+# Keys are never in the image: /nix/store is world readable.
 resolve_keys() {
+  local kd
   KEY_DIR=""
   if [ -f "$(dirname "$REPO")/${FLAKE_HOST}-keys/${FLAKE_HOST}_host_ed25519" ]; then
     KEY_DIR="$(dirname "$REPO")/${FLAKE_HOST}-keys"
-    return
-  fi
-  if [ "$CHECK_ONLY" -eq 0 ]; then
+  elif [ "$CHECK_ONLY" -eq 0 ]; then
     read -rp "Directory holding ${FLAKE_HOST}_host_ed25519(.pub): " kd
     if [ -n "$kd" ] && [ -f "$kd/${FLAKE_HOST}_host_ed25519" ]; then KEY_DIR="$kd"; fi
   fi
 }
 
-# --- Target disk: largest non-removable, RW, with no mounted partitions -------
+# The repo's committed .pub is the agenix recipient, so the staged key must have
+# its fingerprint or the installed host cannot decrypt its secrets.
+staged_key_matches() {
+  local repo_pub="$REPO/keys/${FLAKE_HOST}_host_ed25519.pub" want have
+  [ -n "$KEY_DIR" ] || return 1
+  HOST_KEY="$KEY_DIR/${FLAKE_HOST}_host_ed25519"
+  { [ -f "$HOST_KEY" ] && [ -f "$HOST_KEY.pub" ]; } || return 1
+  if [ ! -f "$repo_pub" ]; then
+    warn "no $repo_pub in this repo — cannot verify the staged key against a recipient."
+    return 1
+  fi
+  want="$(ssh-keygen -lf "$repo_pub" | awk '{print $2}')"
+  have="$(ssh-keygen -lf "$HOST_KEY.pub" | awk '{print $2}')"
+  [ -n "$want" ] && [ "$want" = "$have" ] && return 0
+  warn "staged key for $FLAKE_HOST does NOT match the repo's recipient — agenix would fail to decrypt on first boot."
+  warn "  repo recipient ($repo_pub):   $want"
+  warn "  staged key     ($HOST_KEY.pub): $have"
+  return 1
+}
+
+# The largest disk that is writable, not USB, and has nothing mounted or
+# swapped on it or on its partitions.
 resolve_disk() {
-  if [ -n "$DISK" ]; then return; fi
-  best=""
-  best_size=0
-  for name in $(lsblk -bndo NAME); do
-    [ "$(lsblk -bndo RO "/dev/$name")" = "0" ] || continue        # skip read-only
-    [ "$(lsblk -bndo TRAN "/dev/$name")" = "usb" ] && continue    # skip the stick
-    lsblk -no MOUNTPOINTS "/dev/$name" | grep -q . && continue    # skip mounted disks
-    size="$(lsblk -bndo SIZE "/dev/$name")"
-    if [ "${size:-0}" -gt "$best_size" ]; then best="$name"; best_size="$size"; fi
-  done
-  if [ -n "$best" ]; then DISK="/dev/$best"; fi
+  local name size ro tran best="" best_size=0
+  [ -z "$DISK" ] || return 0
+  while read -r name size ro tran; do
+    { [ "$ro" = 0 ] && [ "$tran" != usb ]; } || continue
+    [ -z "$(lsblk -no MOUNTPOINTS "/dev/$name")" ] || continue
+    if [ "$size" -gt "$best_size" ]; then best="$name"; best_size="$size"; fi
+  done < <(lsblk -bdno NAME,SIZE,RO,TRAN)
+  [ -z "$best" ] || DISK="/dev/$best"
 }
 
-# --- Interactive mode: generate a host, then install it -----------------------
-# The installer MUST write a flake before it can install: nixos-install --flake
-# needs the host to exist in one. So this writes the minimum to boot, from
-# templates/default, and emanix-init later adopts it into a real repo.
-interactive_prompts() {
-  # emanix.installer.flake can legitimately be a CONSUMING flake (the fleet's
-  # own, staged for the pre-staged path) with no templates/ directory at
-  # all -- interactive mode only ever needed one because write_generated_flake
-  # later does a bare `cp -r "$REPO/templates/default/."`. Checked here,
-  # before any prompt, so a repo with no template dies before the user
-  # answers a single question -- not after they have already typed 'yes' to
-  # wipe a disk and this same gap surfaces as a raw `cp` error with the disk
-  # already destroyed.
-  [ -d "$REPO/templates/default" ] ||
-    die "this installer's flake ($REPO) carries no templates/default -- it
-looks like a consuming flake staged for known hosts only, not one that can
-generate a new one. Interactive mode (no host argument, or a hostname this
-flake has never heard of) needs a flake with a templates/default, such as
-emanix's own. Re-run with a known host name instead, or point EMANIX_REPO at
-a flake that ships templates/default."
-
-  if [ -z "$FLAKE_HOST" ]; then
-    while :; do
-      read -rp "Hostname for this machine: " FLAKE_HOST
-      validate_hostname "$FLAKE_HOST" && break
-      warn "lowercase letters, digits and hyphens only, 1-63 chars."
-    done
-  fi
-
-  # write_generated_flake bakes a username into the generated
-  # flake.nix, but USERNAME is otherwise only assigned after nixos-install, by
-  # probing /mnt/home -- far too late for generation time. Same character
-  # class as a hostname, so validate_hostname is reused rather than
-  # duplicated. Getting this wrong means a flake whose `username` does not
-  # match the account actually created, i.e. a machine its own owner cannot
-  # log into.
-  while :; do
-    read -rp "Username for your account: " USERNAME
-    validate_hostname "$USERNAME" && break
-    warn "lowercase letters, digits and hyphens only, 1-63 chars."
-  done
-
-  say "Network"
-  if ping -c1 -W4 cache.nixos.org >/dev/null 2>&1; then
-    echo "  already online."
-  else
-    warn "no route to cache.nixos.org."
-    # Offer to launch it rather than describing where to go. "another console"
-    # assumes a second tty, which a serial console, a VM, or a laptop mid-install
-    # may not have -- and this is the one step that cannot be skipped, because
-    # everything after it downloads.
-    if command -v nmtui >/dev/null 2>&1; then
-      read -rp "Open the network manager (nmtui) now? [Y/n] " a
-      case "$a" in [Nn]*) : ;; *) nmtui || true ;; esac
-    else
-      echo "  Connect with: iwctl station wlan0 connect <ssid>"
-    fi
-    read -rp "Press Enter once the network is up: " _
-    ping -c1 -W4 cache.nixos.org >/dev/null 2>&1 ||
-      die "still no route to cache.nixos.org — the install downloads packages."
-  fi
-
-  read -rp "Encrypt the disk with LUKS? [Y/n] " a
-  case "$a" in [Nn]*) LUKS=false ;; *) LUKS=true ;; esac
-
-  read -rp "Root filesystem [btrfs/ext4] (btrfs): " a
-  case "$a" in ext4) FSTYPE=ext4 ;; *) FSTYPE=btrfs ;; esac
-
-  # SWAPSIZE lands in a Nix string literal
-  # inside a heredoc in write_generated_flake. Unvalidated, a stray quote in
-  # the answer produces a syntactically broken host.nix on a code path that
-  # has already committed to wiping a disk. Re-prompt rather than die: this
-  # one is easy to just get right on a second try.
-  while :; do
-    read -rp "Swap partition size, e.g. 8G, or 0 for none (0): " a
-    SWAPSIZE="${a:-0}"
-    validate_swapsize "$SWAPSIZE" && break
-    warn "swap size must be '0' or a number followed by M or G, e.g. 8G or 512M."
-  done
-
-  # Graphics. EWM launches from tty1 and loses the DRM-master race unless the
-  # driver is forced into the initrd, so a wrong answer here is a black screen
-  # on a machine whose owner has no other console. Asked, never assumed;
-  # lspci only supplies the default.
-  gpu_default="$(detect_gpu_default)"
-  while :; do
-    read -rp "Graphics [amd/intel/none] (${gpu_default}): " a
-    GPU="${a:-$gpu_default}"
-    validate_gpu "$GPU" && break
-    warn "answer amd, intel, or none."
-  done
-}
-
-# Same reasoning as validate_hostname --
-# reject here, at the prompt, rather than let a bad value reach the heredoc
-# that writes host.nix.
-# "0" is the no-swap sentinel and is the ONLY spelling of it that mkDisk
-# understands. `[0-9]+` would accept "0G", which is not zero swap: mkDisk takes
-# the swap branch and emits `size = "0G"` -- a zero-length partition, and disko
-# destroys before it formats, so the failure lands with the disk already wiped.
-# Hence [1-9][0-9]*: a positive number of M or G, or the literal "0".
-# lib/disk.nix asserts the same shape, for callers that never see this prompt.
-validate_swapsize() {
-  printf '%s' "$1" | grep -qE '^(0|[1-9][0-9]*[MG])$'
-}
-
-# Same reasoning as validate_swapsize: reject at the prompt rather than let a
-# bad value reach the heredoc that writes host.nix.
-validate_gpu() {
-  printf '%s' "$1" | grep -qE '^(amd|intel|none)$'
-}
-
-# The PCI vendor ID, not the model name. 0x1002 is AMD, 0x8086 is Intel. This
-# is a two-value lookup and it only picks the DEFAULT answer — the user is
-# still asked. emanix does not auto-detect hardware; see the spec's "Why there
-# is no hardware auto-detection".
-#
-# Both vendors matching is not a tie to be broken, it is a machine we cannot
-# answer for. The realistic both-matched box is an Intel iGPU driving the
-# panel next to a discrete AMD card, where the compositor comes up on i915 --
-# so an ordered case that fell through to `amd` was wrong in exactly the
-# configuration that consulted it. Default to `none` and say why: asked, never
-# guessed. (Intel + NVIDIA is unaffected; 10de matches neither arm.)
-#
-# The notice goes to STDERR on purpose. This function's stdout IS the default
-# answer -- it is read through a command substitution -- so a line printed on
-# stdout would become part of the value.
+# Prints the default answer on stdout, so the notice goes to stderr. Two vendors
+# means lspci cannot say which one drives the display: default to none.
 detect_gpu_default() {
   local vga has_amd=0 has_intel=0
   vga="$(lspci -nn 2>/dev/null | grep -iE 'vga|3d controller' || true)"
@@ -402,68 +163,65 @@ detect_gpu_default() {
   fi
 }
 
-# Is $REPO the emanix distribution itself, rather than a consuming flake?
-#
-# The ISO stages the distro at /etc/emanix/flake, and interactive mode REQUIRES
-# a tree carrying templates/default -- which in practice only the distribution
-# has -- so on a distribution ISO this is true and on a consumer's ISO it is
-# not. Two callers depend on the answer for opposite reasons: copy_staged_flake
-# must NOT plant the distro's own tree where a personal config belongs, and
-# write_generated_flake MUST find it to vendor the distribution the image
-# carries. Content is checked before provenance, because provenance misses the
-# case that actually ships: on an ISO this script lives in /nix/store/.../bin,
-# so a realpath comparison against $REPO can never match.
-repo_is_distro() {
-  local self_repo repo_rp self_rp
-  self_repo="$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}" 2>/dev/null)")")"
-  repo_rp="$(realpath "$REPO" 2>/dev/null || true)"
-  self_rp="$(realpath "$self_repo" 2>/dev/null || true)"
-  { [ -d "$REPO/templates/default" ] &&
-    { [ -f "$REPO/lib/disk.nix" ] ||
-      [ -f "$REPO/installer/fresh-emanix-install" ]; }; } ||
-    { [ -n "$repo_rp" ] && [ "$repo_rp" = "$self_rp" ]; }
+interactive_prompts() {
+  local a name_hint="lowercase letters, digits and hyphens only, 1-63 chars."
+  # Before any prompt: the generated flake is copied from this directory.
+  [ -d "$REPO/templates/default" ] ||
+    die "this installer's flake ($REPO) carries no templates/default -- it
+looks like a consuming flake staged for known hosts only, not one that can
+generate a new one. Interactive mode (no host argument, or a hostname this
+flake has never heard of) needs a flake with a templates/default, such as
+emanix's own. Re-run with a known host name instead, or point EMANIX_REPO at
+a flake that ships templates/default."
+
+  [ -n "$FLAKE_HOST" ] ||
+    ask FLAKE_HOST "Hostname for this machine: " "" validate_name "$name_hint"
+  ask USERNAME "Username for your account: " "" validate_name "$name_hint"
+
+  say "Network"
+  if online; then
+    echo "  already online."
+  else
+    warn "no route to cache.nixos.org."
+    if command -v nmtui >/dev/null 2>&1; then
+      read -rp "Open the network manager (nmtui) now? [Y/n] " a
+      case "$a" in [Nn]*) : ;; *) nmtui || true ;; esac
+    else
+      echo "  Connect with: iwctl station wlan0 connect <ssid>"
+    fi
+    read -rp "Press Enter once the network is up: " _
+    online || die "still no route to cache.nixos.org — the install downloads packages."
+  fi
+
+  read -rp "Encrypt the disk with LUKS? [Y/n] " a
+  case "$a" in [Nn]*) LUKS=false ;; *) LUKS=true ;; esac
+
+  read -rp "Root filesystem [btrfs/ext4] (btrfs): " a
+  case "$a" in ext4) FSTYPE=ext4 ;; *) FSTYPE=btrfs ;; esac
+
+  ask SWAPSIZE "Swap partition size, e.g. 8G, or 0 for none (0): " 0 validate_swapsize \
+    "swap size must be '0' or a number followed by M or G, e.g. 8G or 512M."
+
+  # A wrong driver is a black screen, so lspci only supplies the default.
+  a="$(detect_gpu_default)"
+  ask GPU "Graphics [amd/intel/none] ($a): " "$a" validate_gpu "answer amd, intel, or none."
 }
 
-# Vendor the distribution this image carries beside a generated flake, and point
-# that flake's emanix input at it.
-#
-# templates/default/flake.nix names github:scott-whitson/emanix, which is right
-# for `nix flake init` -- a human wants upstream. It is wrong for an install:
-# the lock is resolved at install time, so an ISO built from commit X installs
-# whatever main is that day. Nothing in the resulting machine then records which
-# distribution it came from, and a test of an ISO proves nothing about the image
-# either, because the image is not what ran.
-#
-# The relative path is the load-bearing part. `nix flake lock` records a
-# relative path input verbatim as "path": "./emanix-distro" (measured, 2026-10-26),
-# where an absolute one is frozen to the path it was locked at -- /tmp during
-# the install -- and dangles the moment the machine reboots. Relative, the same
-# string resolves under /tmp before the copy, under /mnt/etc/nixos during
-# nixos-install, and under /etc/nixos forever after.
-#
-# Its own function rather than inline in write_generated_flake so it can be
-# driven against a fixture: write_generated_flake refuses to run without a real
-# block device, which a test sandbox does not have, and this is the part with
-# logic worth testing (a substitution that can silently miss).
+# Is $REPO the emanix distribution, not a consuming flake? Decided by content:
+# on the ISO this script runs from /nix/store, so its own path says nothing.
+repo_is_distro() { [ -d "$REPO/templates/default" ] && [ -f "$REPO/lib/disk.nix" ]; }
+
+# Pin the generated flake to the distribution this image carries. The path is
+# relative because `nix flake lock` records it verbatim, so it still resolves
+# after the tree moves from /tmp to /mnt/etc/nixos to /etc/nixos.
 vendor_distro_into() {
-  dest="$1"
-  # `cp -r "$REPO/."`, not `cp -r "$REPO"`: on the ISO $REPO is a symlink
-  # (/etc/emanix/flake -> /etc/static/emanix/flake) and cp -a never
-  # dereferences, so the copy would be a symlink into a path the installed
-  # system does not have. See copy_staged_flake, which lost an install to
-  # exactly that.
+  local dest="$1"
   install -d -m 755 "$dest/emanix-distro"
+  # `$REPO/.`: on the ISO $REPO is a symlink, and cp must copy what it points at.
   cp -r "$REPO/." "$dest/emanix-distro/"
-  # .git is not part of the distribution and a git tree inside a path input
-  # makes nix read it as a dirty source; .superpowers is a frozen archive.
-  # Both are absent from the ISO's filtered copy already, so this is for the
-  # maintainer running the installer out of a clone.
   rm -rf "$dest/emanix-distro/.git" "$dest/emanix-distro/.superpowers"
   sed -i 's|github:scott-whitson/emanix|path:./emanix-distro|' "$dest/flake.nix"
-  # sed exits 0 whether or not it matched. If the template's URL ever drifts,
-  # this would otherwise install upstream main while the installer's output
-  # claims the image is pinned -- the same silent substitution failure the
-  # username check in write_generated_flake exists to prevent, one input over.
+  # sed exits 0 when nothing matched, and the host would then track upstream.
   grep -qF 'path:./emanix-distro' "$dest/flake.nix" ||
     die "failed to point $dest/flake.nix at the vendored distribution --
 'github:scott-whitson/emanix' was not found to replace. templates/default/flake.nix
@@ -472,48 +230,22 @@ track upstream main instead of this image."
   say "Pinning this host to the distribution in this image ($dest/emanix-distro)"
 }
 
+# Writes the generated host's flake into $1, which must be outside /mnt: disko's
+# mount would hide it. Written once, so disko and nixos-install share one lock.
 write_generated_flake() {
-  # Copied rather than `nix flake init -t`, which wants to run in a git repo
-  # and writes into the current directory; inside a live ISO a copy is simpler
-  # and has no network or git dependency.
-  #
-  # Called ONCE, into $1 -- a location OUTSIDE /mnt (disko's mount step would
-  # hide anything written under /mnt before it runs). templates/default's
-  # flake.nix pins nothing and ships no flake.lock, so a second call for the
-  # same install would let nixos-install resolve its own independent lock --
-  # disko could partition against one nixpkgs revision and nixos-install
-  # build against a different one resolved minutes later. Generate once here,
-  # let disko's evaluation produce the lock, then copy the whole (now locked)
-  # tree forward -- see the call site.
-  dest="$1"
-  rm -rf "$dest" # safe to re-run: never trust a directory left by a prior attempt
+  local dest="$1" gpu_nix="\"$GPU\""
+  [ -b "$DISK" ] ||
+    die "'$DISK' is not a block device -- refusing to write it into host.nix."
+  rm -rf "$dest"
   install -d -m 755 "$dest"
   cp -r "$REPO/templates/default/." "$dest/"
   chmod -R u+w "$dest"
 
-  # SWAPSIZE is re-validated at the prompt
-  # (interactive_prompts), but this is the one place it and DISK actually
-  # reach a heredoc that gets fed to Nix -- and then to disko, which wipes a
-  # disk. A defensive die here does not trust that every future caller of
-  # this function went through the prompt.
-  validate_swapsize "$SWAPSIZE" ||
-    die "internal error: swap size '$SWAPSIZE' failed validation at generation time."
-  validate_gpu "$GPU" ||
-    die "internal error: graphics answer '$GPU' failed validation at generation time."
-  [ -b "$DISK" ] ||
-    die "'$DISK' is not a block device -- refusing to write it into host.nix."
-
-  # `none` becomes a bare `null`, not the string "null": emanix.hardware.gpu is
-  # a nullOr enum, so a quoted "null" typechecks as a string and then fails the
-  # enum at evaluation — long after the disk has been repartitioned.
-  case "$GPU" in
-    none) gpu_nix="null" ;;
-    *) gpu_nix="\"${GPU}\"" ;;
-  esac
+  # emanix.hardware.gpu is a nullOr enum: the string "null" fails it.
+  [ "$GPU" != none ] || gpu_nix=null
 
   cat > "$dest/host.nix" <<EOF
-# Generated by fresh-emanix-install on $(date -u +%Y-%m-%dT%H:%M:%SZ).
-# The only file in this repo describing this machine.
+# Generated by fresh-emanix-install. The facts about this machine.
 {
   hostName = "${FLAKE_HOST}";
   device = "${DISK}";
@@ -522,43 +254,24 @@ write_generated_flake() {
   swapSize = "${SWAPSIZE}";
   gpu = ${gpu_nix};
 
-  # OPTIONAL. The name of a nixos-hardware module for this exact machine, e.g.
-  # "lenovo-thinkpad-t14-amd-gen5". The installer does not guess it: see
-  # https://github.com/NixOS/nixos-hardware for the list.
+  # Optional: the name of a nixos-hardware module for this machine, such as
+  # "lenovo-thinkpad-t14-amd-gen5". See https://github.com/NixOS/nixos-hardware.
   hardwareModule = null;
 }
 EOF
 
-  # mkHost always imports ./hardware-configuration.nix (a plain path is never
-  # null), so the flake cannot evaluate without one -- and disko's evaluation
-  # of this very directory is the first thing that needs it. A stub module
-  # satisfies that; nixos-generate-config overwrites it with the real one
-  # after disko has actually mounted the target, and before nixos-install
-  # ever reads it. A local file changing after disko's evaluation does not
-  # touch flake.lock, so it cannot re-open the pinning this function exists
-  # to close.
+  # A stub so the flake evaluates for disko; the real file is generated after
+  # disko has mounted the target.
   echo '{ }' > "$dest/hardware-configuration.nix"
 
-  sed -i "s/username = \"youruser\";/username = \"${USERNAME}\";/" \
-    "$dest/flake.nix"
-  # sed exits 0 whether or not it matched
-  # anything. If templates/default/flake.nix's placeholder ever drifts, this
-  # would otherwise silently ship a flake whose username is still
-  # "youruser" -- installing an account nobody can then log into, with
-  # nothing in the installer's output to say so.
+  sed -i "s/username = \"youruser\";/username = \"${USERNAME}\";/" "$dest/flake.nix"
+  # sed exits 0 when nothing matched, and the account would then be "youruser".
   grep -q "username = \"${USERNAME}\";" "$dest/flake.nix" ||
     die "failed to set the username in $dest/flake.nix -- the placeholder
 ('username = \"youruser\";') was not found to replace. templates/default/flake.nix
 has drifted from what this installer expects; fix the template before
 installing anything with it."
 
-  # The generated host is pinned to the distribution THIS IMAGE CARRIES, so the
-  # machine it becomes is the image it came from. See vendor_distro_into for the
-  # mechanism and why the path is relative.
-  #
-  # A consumer's ISO has no distribution to vendor (their flake IS the
-  # distribution to them), so it keeps the github input and is warned: it will
-  # track upstream, which is the honest thing to say about it.
   if repo_is_distro; then
     vendor_distro_into "$dest"
   else
@@ -568,635 +281,284 @@ whatever upstream main is at lock time -- not the distribution in this image."
   fi
 }
 
-# Put the flake this machine was installed FROM into the new user's home.
-#
-# liveElisp (emanix.src.liveElisp, default true) makes ~/.config/emacs a set of
-# out-of-store symlinks into a checkout, and EMANIX_BIN_DIR puts the consumer's
-# bin/ on PATH. Nothing else creates either, so before this a freshly installed
-# host booted to a dangling Emacs config and a PATH entry pointing at nothing.
-#
-# The ISO already stages the consuming repo at /etc/emanix/flake -- it is what
-# this install was built from -- so this needs no network, no SSH key and no
-# credential on a machine that has none yet. It is a copy, not a clone: git
-# history comes with it if the staged copy has any, and if it does not, the
-# user replaces it with a real clone once they have keys.
-copy_staged_flake() {
-  # ${EMANIX_TARGET_ROOT:-/mnt} rather than a bare /mnt so this function can be
-  # sourced out and exercised against a fixture. Nothing in the installer sets
-  # it; the default IS the production path.
-  #
-  # The staged directory is named after $REPO's own basename, NOT a fixed
-  # `dotfiles': the reference consumer's repo happens to be ~/dotfiles, a
-  # stranger's lands at ~/<their-repo>, and the ISO's /etc/emanix/flake derives
-  # to ~/flake -- the same path emanix-init uses. A fixed name would collide
-  # with whatever the consumer already calls their checkout.
-  # Trailing slashes are stripped BEFORE the basename is taken. `EMANIX_REPO=path/`
-  # is a plausible typo, and `${REPO##*/}` on it yields the EMPTY string, which
-  # would make $dest the user's home directory -- and this function and its
-  # sibling both `rm -rf "$dest"`. An empty name is refused, not staged into.
-  local repo_name
-  repo_name="$(printf '%s' "$REPO" | sed -e 's:/*$::' -e 's:.*/::')"
-  [ -n "$repo_name" ] ||
-    die "cannot derive a directory name from \$REPO ('$REPO'), so there is nowhere safe to stage it."
-  local dest="${EMANIX_TARGET_ROOT:-/mnt}/home/$1/$repo_name"
-  [ -d "$REPO" ] || return 0
+# disko is run with --flake, so it erases the device the flake declares, not
+# $DISK. Refuse unless the two are the same device.
+verify_disko_target() {
+  local declared
+  declared="$(nix eval --raw \
+    "$REPO#nixosConfigurations.$FLAKE_HOST.config.disko.devices.disk.main.device" \
+    2>/dev/null || true)"
+  [ -n "$declared" ] ||
+    die "could not read the disko device for $FLAKE_HOST from $REPO.
+Refusing to continue: without it the confirmation below would name a disk this
+script cannot prove disko will use. If this host genuinely has no disko layout,
+it cannot be installed by this script."
+  [ "$declared" = "$DISK" ] ||
+    die "TARGET MISMATCH — refusing to continue.
+  disko will erase : $declared   (from $FLAKE_HOST's flake config)
+  preflight picked : $DISK
+Re-run with --disk $declared if that is the disk you mean, or fix the layout."
+}
 
-  # $REPO can be the emanix distro's OWN tree rather than a consuming flake.
-  # That repo BUILDS the installer, it does not consume it, and it holds no
-  # dotfiles for any user -- copying it into $dest would silently plant the
-  # distro's source tree where a personal config belongs. The stock-ISO
-  # interactive install, the only mode a stranger can use, is precisely where
-  # $REPO IS the distro, so this is not a corner case.
-  #
-  # The detection lives above write_generated_flake, which needs the same
-  # answer for the opposite reason (it must find the distribution to vendor it).
+# Copy the consuming flake into the new user's home: ~/.config/emacs and
+# EMANIX_BIN_DIR point into that checkout. EMANIX_TARGET_ROOT is for the tests.
+copy_staged_flake() {
+  local root="${EMANIX_TARGET_ROOT:-/mnt}" repo_name dest
+  repo_name="$(basename -- "$REPO")"
+  dest="$root/home/$1/$repo_name"
+
   if repo_is_distro; then
     warn "$REPO is the emanix distro itself, not a consuming flake -- nothing to stage into $dest."
     return 0
   fi
-
-  # -e alone follows symlinks, so a DANGLING symlink at $dest reads as absent
-  # and slips past this guard -- cp -a then refuses to write through it (good,
-  # nothing gets clobbered) but as an uncaught error under set -e, aborting
-  # the whole install instead of the graceful skip intended here. -L catches
-  # the dangling case too.
+  # -L as well: a dangling symlink fails -e, and cp would then abort the run.
   { [ -e "$dest" ] || [ -L "$dest" ]; } &&
     { warn "$dest already exists — leaving it alone."; return 0; }
-  say "Copying the flake into ${dest#"${EMANIX_TARGET_ROOT:-/mnt}"}"
-  # install -d names $dest ITSELF -- the new directory -- never dirname
-  # "$dest", which is /mnt/home/$1, the account's HOME DIRECTORY that
-  # nixos-install already created. install -d re-chmods an existing directory
-  # to -m's mode regardless of what NixOS gave it, so a line naming the parent
-  # would silently widen the new account's home to 755 as a side effect of
-  # what reads like a harmless no-op.
-  #
-  # `cp -a "$REPO/."`, NOT `cp -a "$REPO"`. On the ISO $REPO is
-  # /etc/emanix/flake, and NixOS renders a directory-source /etc entry as a
-  # SYMLINK (/etc/emanix/flake -> /etc/static/emanix/flake), exactly like
-  # /etc/dbus-1. `[ -d "$REPO" ]` follows it and passes; `cp -a` implies -d and
-  # never dereferences, so it would reproduce the SYMLINK at $dest -- pointing
-  # at /etc/static/emanix/flake, a path that does not exist on the INSTALLED
-  # system. The result is a dangling $dest: EMANIX_BIN_DIR still broken,
-  # liveElisp's ~/.config/emacs still dangling, and -- worst of it -- $dest
-  # now "exists", so both the guard above and the deferred emanix-firstboot
-  # clone skip it forever. `chown -R` over a dangling symlink even exits 0, so
-  # the warning below would never fire either: silent, total failure of the
-  # one thing this function exists to do.
-  #
-  # The trailing `/.` is what forces that top-level dereference. -L is
-  # deliberately NOT used: it would also follow every symlink INSIDE the staged
-  # tree and abort the whole copy on any dangling one -- an unfiltered working
-  # tree (EMANIX_REPO, a USB mount) carries a gitignored `result` whose store
-  # path does not exist here, and the abort lands AFTER nixos-install has
-  # succeeded, leaving a partial root-owned $dest that "exists" and is
-  # therefore skipped forever. That is F1's own signature all over again.
-  #
-  # chmod -R u+w for the same reason write_generated_flake does it after its
-  # own copy: a staged tree comes from the nix store, which is dr-xr-xr-x /
-  # -r--r--r--, so the user could not edit their own checkout or `git pull`.
-  # It is not optional here -- cp -a puts the SOURCE directory's mode on
-  # $dest as well, so install -d's 755 does not survive the copy.
+  say "Copying the flake into ${dest#"$root"}"
+  # `$REPO/.`: on the ISO $REPO is a symlink, and cp -a would copy the link.
+  # chmod: a tree from the nix store is read-only.
   install -d -m 755 "$dest"
   cp -a "$REPO/." "$dest/"
   chmod -R u+w "$dest"
-  # The account does not exist on THIS system, only in the chroot, so chown by
-  # name inside it (nixos-install already created the account there).
-  # Non-fatal -- the machine IS installed at this point, and aborting the
-  # whole run over a chown is worse than leaving a paths issue for the user to
-  # fix -- but it must not fail SILENTLY: an operator who never sees this
-  # would be left with a checkout owned by root and no dotfiles they can
-  # write, no reboot warning of why.
-  if ! nixos-enter --root "${EMANIX_TARGET_ROOT:-/mnt}" -c "chown -R '$1':users '/home/$1/$repo_name'"; then
-    warn "could not chown ${dest#"${EMANIX_TARGET_ROOT:-/mnt}"} to $1:users -- it is left owned by
+  # The account exists only in the chroot, so chown by name inside it.
+  if ! nixos-enter --root "$root" -c "chown -R '$1':users '/home/$1/$repo_name'"; then
+    warn "could not chown ${dest#"$root"} to $1:users -- it is left owned by
 root, and $1 cannot write their own checkout until this is fixed.
 Log in and run: sudo chown -R $1:users ~/$repo_name"
   fi
 }
 
-# --- The password step, in three pieces ---------------------------------------
-#
-# Split because the three cases are mutually exclusive and each has a distinct
-# failure mode, and because the test harness drives them one at a time.
-#
-# Why the interactive case cannot be scripted at all: `passwd` reads /dev/tty
-# and FLUSHES pending input at every prompt, so queued answers are discarded one
-# prompt at a time. And because it blocks rather than failing, the retry-and-die
-# net never fires -- measured 2026-10-26, an install driven over a FIFO sat at
-# 5/5 with the system installed and `alice L` in /mnt/etc/shadow, which is the
-# exact end state the retry exists to prevent.
-
-# Non-interactive: the password came from the environment.
-#
-# chpasswd is the counterpart that needs no tty. The secret arrives on STDIN,
-# not in argv -- an argument is world-readable in /proc/<pid>/cmdline and lands
-# in shell history, and a pipe does neither.
+# chpasswd takes the password on stdin: argv is world readable in /proc.
 set_password_from_env() {
-  local pw="$pw_from_env"
   local user="$1"
-  # $pw_from_env was taken out of the environment before the first child started
-  # (capture_password, at the top of the flow), so nothing downstream can inherit
-  # it and nothing here has to unset anything.
-
-  # chpasswd reads one user:password per line, split at the FIRST colon, so a
-  # colon inside the password is fine. A newline is not: it would be read as a
-  # second, nonexistent user and the real account would silently get no
-  # password at all.
-  case "$pw" in
-    *$'\n'*)
-      die "EMANIX_USER_PASSWORD must not contain a newline (chpasswd reads one
-user:password per line), and $user now has no password. Re-run with a password
-that has no newline in it."
-      ;;
+  # chpasswd reads one user:password per line.
+  case "$pw_from_env" in
+    *$'\n'*) die "EMANIX_USER_PASSWORD must not contain a newline, and $user now has no password." ;;
   esac
-
-  step "Set a password for $user (from EMANIX_USER_PASSWORD)"
-  printf '%s:%s\n' "$user" "$pw" |
-    nixos-enter --root /mnt -c chpasswd ||
-    die "chpasswd failed, so $user has NO password.
-$FLAKE_HOST IS INSTALLED — do NOT re-run this installer, it would repartition a
-working machine. Nothing can log in yet. To fix this without reinstalling, mount
-the target from this ISO (disko --mode mount against this host's flake, or mount
-the root filesystem by hand), then run
+  say "Set a password for $user (from EMANIX_USER_PASSWORD)"
+  printf '%s:%s\n' "$user" "$pw_from_env" | nixos-enter --root /mnt -c chpasswd ||
+    die "chpasswd failed, so $user has NO password and nothing can log in yet. Repair:
   nixos-enter --root /mnt -c \"echo '$user:NEWPASSWORD' | chpasswd\""
-
-  # Verified, not assumed. The failure this whole step exists to prevent is an
-  # installed machine whose only account has no password and whose root is
-  # locked (the system is installed with --no-root-password), and chpasswd's own
-  # exit status is not enough to rule that out: a username that does not exist
-  # there is not an error to chpasswd.
+  # Root is locked, so an account without a usable password is a lockout.
   nixos-enter --root /mnt -c "passwd -S '$user'" | grep -q "^$user P " ||
-    die "$user's password is still not set after chpasswd (passwd -S does not
-report it as usable). $FLAKE_HOST IS INSTALLED — do NOT re-run this installer.
-Mount the target and set it by hand:
+    die "$user's password is still not set after chpasswd, and nothing can log in yet. Repair:
   nixos-enter --root /mnt -c \"echo '$user:NEWPASSWORD' | chpasswd\""
 }
 
-# Interactive: a terminal, and no password in the environment.
 set_password_interactively() {
-  local user="$1"
-  local tries=0
-
-  # `timeout --foreground`, not plain `timeout`: without --foreground the child
-  # is put in its own process group, and a read from the controlling terminal by
-  # a background process group stops on SIGTTIN -- so the wrapped passwd would
-  # never see a keystroke and every attempt would die of the timeout instead.
-  # --foreground keeps it in the foreground group, which is what the tty
-  # interaction needs, while still bounding a wedged passwd.
-  #
-  # Retried, not run once: an empty or malformed username is guarded before this
-  # point, and this closes the OUTCOME. A passwd that fails (mismatched
-  # confirmations, Ctrl-D, a chroot problem) must not leave a machine whose only
-  # account has no password and whose root is locked.
-  step "Set a password for $user"
+  local user="$1" tries=0
+  say "Set a password for $user"
+  # --foreground: without it passwd is stopped when it reads the terminal.
   until timeout --foreground 120 nixos-enter --root /mnt -c "passwd '$user'"; do
     tries=$((tries + 1))
-    if [ "$tries" -ge 3 ]; then
-      die "could not set a password for $user after $tries attempts.
-$FLAKE_HOST IS INSTALLED — do NOT re-run this installer, it would repartition a
-working machine. But the account has NO password and root is locked (the system
-was installed with --no-root-password), so nothing can log in yet.
-/mnt is about to be unmounted. To fix this without reinstalling: mount the
-target again from this ISO (disko --mode mount against this host's flake, or
-mount the root filesystem by hand), then run
+    [ "$tries" -lt 3 ] ||
+      die "could not set a password for $user after $tries attempts. The account
+has NO password and root is locked, so nothing can log in yet. Repair:
   nixos-enter --root /mnt -c \"passwd '$user'\""
-    fi
     warn "passwd failed — attempt $tries of 3. Trying again."
   done
 }
 
-# The chooser. No tty and no password in the environment cannot be answered
-# interactively at all, so it says so at once rather than blocking at 5/5 with
-# the machine already installed and nothing on screen to say why.
 set_password() {
   local user="$1"
+  # An empty name would make passwd set root's password in the chroot.
+  validate_name "$user" || die "refusing to set a password for the account name '$user'."
   if [ -n "${pw_from_env:-}" ]; then
     set_password_from_env "$user"
   elif [ ! -t 0 ]; then
-    die "stdin is not a terminal, so the password for $user cannot be typed.
-$FLAKE_HOST IS INSTALLED — do NOT re-run this installer, it would repartition a
-working machine. But the account has NO password and root is locked (the system
-was installed with --no-root-password), so nothing can log in yet.
-To finish without a terminal, re-run with the password in the environment:
-  EMANIX_USER_PASSWORD=... sudo -E fresh-emanix-install <same arguments>
-Or mount the target from this ISO and set it by hand:
-  nixos-enter --root /mnt -c \"passwd '$user'\""
+    die "stdin is not a terminal, so the password for $user cannot be typed. The
+account has NO password and root is locked, so nothing can log in yet. Repair:
+  nixos-enter --root /mnt -c \"passwd '$user'\"
+The next unattended install needs the password in the environment:
+  EMANIX_USER_PASSWORD=... sudo -E fresh-emanix-install <same arguments>"
   else
     set_password_interactively "$user"
   fi
 }
 
-# --- Preflight ----------------------------------------------------------------
-banner
-resolve_repo
-
-# known_hosts() is a single failing command under set -e: a bare
-# `KNOWN="$(known_hosts)"` would let a nix-eval failure kill the script right
-# here, before the die below ever runs. `|| true` keeps that failure a normal
-# value (empty $KNOWN) so the intended error message is the one that fires.
-KNOWN="$(known_hosts)" || true
-[ -n "$KNOWN" ] || die "could not enumerate hosts in $REPO — is it a valid flake?"
-
-# $KNOWN is a space-separated list from known_hosts(); read it into an array
-# so testing membership below needs no unquoted (word-splitting) expansion.
-read -ra KNOWN_ARR <<<"$KNOWN"
-
-if [ -z "$FLAKE_HOST" ]; then
-  MODE=interactive
-elif ! printf '%s\n' "${KNOWN_ARR[@]}" | grep -qxF "$FLAKE_HOST"; then
-  MODE=interactive
-fi
-
-if [ "$MODE" = interactive ]; then
-  if [ -n "$FLAKE_HOST" ] && ! validate_hostname "$FLAKE_HOST"; then
-    die "hostname '$FLAKE_HOST' is not a valid hostname (RFC 1123: lowercase
-letters, digits and hyphens, not starting or ending with a hyphen, 1-63 chars)."
-  fi
-fi
-
-if [ "$MODE" = prestaged ]; then
-  resolve_keys
-else
-  KEY_DIR="" # a new host has no staged key; one is generated fresh below.
-fi
-resolve_disk
-
-CHECK_REPO=n
-CHECK_KEYS=n
-CHECK_UEFI=n
-CHECK_NET=n
-CHECK_DISK=n
-SB_STATUS="off"
-
-# Interactive mode installs a host this flake has never heard of: its key is
-# generated fresh during the (destructive) install below, not staged, so
-# there is nothing to verify against a recipient. This has to be set HERE,
-# before the --check-only branch below runs its own $FAILED aggregation --
-# setting it only after that branch returns (as the interactive_prompts
-# block further down used to) left CHECK_KEYS=n from the defaults above in
-# effect for --check-only, which always reported "missing: keys" even
-# though nothing was truly missing. That made --check-only -- the one
-# non-destructive command a stranger has, and the one the ISO's own
-# /etc/issue advertises -- always fail on exactly the installs it exists to
-# preview.
-if [ "$MODE" = interactive ]; then
-  CHECK_KEYS=y
-fi
-
-[ -f "$REPO/flake.nix" ] && CHECK_REPO=y
-
-# Host key fingerprint. The repo's committed keys/<host>_host_ed25519.pub is
-# the agenix recipient every secret is encrypted to, so it -- not the staged
-# pair's own internal consistency -- is what this check must confirm against.
-# A mismatch fails closed. Fingerprints are compared, not file bytes: a staged
-# .pub can differ from the committed one in comment/trailing whitespace while
-# being the same key.
-if [ -n "$KEY_DIR" ]; then
-  HOST_KEY="$KEY_DIR/${FLAKE_HOST}_host_ed25519"
-  if [ -f "$HOST_KEY" ] && [ -f "$HOST_KEY.pub" ]; then
-    REPO_PUB="$REPO/keys/${FLAKE_HOST}_host_ed25519.pub"
-    if [ -f "$REPO_PUB" ]; then
-      want_fp="$(ssh-keygen -lf "$REPO_PUB" | awk '{print $2}')"
-      have_fp="$(ssh-keygen -lf "$HOST_KEY.pub" | awk '{print $2}')"
-      if [ "$want_fp" = "$have_fp" ]; then
-        CHECK_KEYS=y
-      else
-        warn "staged key for $FLAKE_HOST does NOT match the repo's recipient — agenix would fail to decrypt on first boot."
-        warn "  repo recipient ($REPO_PUB):   $want_fp"
-        warn "  staged key     ($HOST_KEY.pub): $have_fp"
-      fi
-    else
-      warn "no $REPO_PUB in this repo — cannot verify the staged key against a recipient."
-    fi
-  fi
-fi
-
-if [ -d /sys/firmware/efi ]; then CHECK_UEFI=y; fi
-
-if command -v bootctl >/dev/null 2>&1 && bootctl status 2>/dev/null | grep -qi "Secure Boot: enabled"; then
-  SB_STATUS="ENABLED"
-fi
-
-if ping -c1 -W4 cache.nixos.org >/dev/null 2>&1; then CHECK_NET=y; fi
-
-[ -n "$DISK" ] && [ -b "$DISK" ] && CHECK_DISK=y
-
-print_checklist() {
-  # FLAKE_HOST is still empty here when --check-only was run with no
-  # argument at all (interactive_prompts, which asks for one, only runs in
-  # the destructive path below) -- print something meaningful instead of a
-  # blank where the hostname belongs.
-  printf '\n\033[1;36memanix installer preflight — %s\033[0m\n' \
-    "${FLAKE_HOST:-a new host (hostname not chosen yet)}"
-  printf '  repo        %s %s\n' "$([ "$CHECK_REPO" = y ] && echo ✓ || echo ✗)" "$REPO"
-  if [ "$MODE" = interactive ] && [ "$CHECK_KEYS" = y ]; then
-    printf '  keys        %s generated fresh during install (new host, no secrets to decrypt)\n' ✓
-  elif [ "$CHECK_KEYS" = y ]; then
-    printf '  keys        %s %s/%s_host_ed25519\n' ✓ "$KEY_DIR" "$FLAKE_HOST"
-  else
-    printf '  keys        %s (none staged for %s)\n' ✗ "$FLAKE_HOST"
-  fi
-  printf '  UEFI        %s\n' "$([ "$CHECK_UEFI" = y ] && echo ✓ || echo ✗)"
-  printf '  network     %s\n' "$([ "$CHECK_NET" = y ] && echo ✓ || echo ✗)"
-  printf '  disk        %s %s\n' "$([ "$CHECK_DISK" = y ] && echo ✓ || echo ✗)" "${DISK:-none detected}"
-  printf '  Secure Boot %s\n' "$SB_STATUS"
+# row LABEL DETAIL COMMAND...: print one checklist row. A failing command adds
+# LABEL to FAILED.
+row() {
+  local label="$1" detail="$2" mark=✓
+  shift 2
+  "$@" || { mark=✗; FAILED="$FAILED $label"; }
+  printf '  %-11s %s %s\n' "$label" "$mark" "$detail"
 }
 
-FAILED=""
-[ "$CHECK_REPO" = y ] || FAILED="$FAILED repo"
-[ "$CHECK_KEYS" = y ] || FAILED="$FAILED keys"
-[ "$CHECK_UEFI" = y ] || FAILED="$FAILED UEFI"
-[ "$CHECK_NET" = y ]  || FAILED="$FAILED network"
-[ "$CHECK_DISK" = y ] || FAILED="$FAILED disk"
-
-if [ "$CHECK_ONLY" -eq 1 ]; then
-  print_checklist
-  [ -z "$FAILED" ] && { say "check-only: all good."; exit 0; }
-  die "check-only: missing:$FAILED"
-fi
-
-# Anything below this line is destructive — check-only never gets here.
-[ "$(id -u)" -eq 0 ] || die "run as root (sudo)."
-
-if [ "$MODE" = interactive ]; then
-  interactive_prompts
-  # CHECK_KEYS=y was already set above (before the --check-only branch).
-  # interactive_prompts already established network connectivity itself (or
-  # died trying), which does not gate an interactive install the way it
-  # gates the pre-staged path.
-  CHECK_NET=y
+preflight() {
+  local sb=off
   FAILED=""
-  [ "$CHECK_REPO" = y ] || FAILED="$FAILED repo"
-  [ "$CHECK_UEFI" = y ] || FAILED="$FAILED UEFI"
-  [ "$CHECK_DISK" = y ] || FAILED="$FAILED disk"
-fi
+  printf '\n\033[1;36memanix installer preflight — %s\033[0m\n' \
+    "${FLAKE_HOST:-a new host (hostname not chosen yet)}"
+  printf '  %-11s %s\n' repo "$REPO"
+  if [ "$MODE" = interactive ]; then
+    row keys "generated fresh during install (new host, no secrets to decrypt)" true
+  elif [ -n "$KEY_DIR" ]; then
+    row keys "$KEY_DIR/${FLAKE_HOST}_host_ed25519" staged_key_matches
+  else
+    row keys "(none staged for $FLAKE_HOST)" false
+  fi
+  row UEFI "" test -d /sys/firmware/efi
+  row network "" online
+  row disk "${DISK:-none detected}" test -b "$DISK"
+  if command -v bootctl >/dev/null 2>&1 && bootctl status 2>/dev/null | grep -qi "Secure Boot: enabled"; then
+    sb=ENABLED
+  fi
+  printf '  %-11s %s\n' "Secure Boot" "$sb"
+  SB_STATUS="$sb"
+}
 
-print_checklist
-[ -z "$FAILED" ] || die "preflight failed:$FAILED"
+main() {
+  local known a ok r flake_ref gen_stage=/tmp/emanix-generated
+  # Out of the environment before the first child process: children are root
+  # and could read it back from /proc/<pid>/environ.
+  pw_from_env="${EMANIX_USER_PASSWORD:-}"
+  unset EMANIX_USER_PASSWORD
+  trap cleanup_target EXIT
+  trap on_signal HUP INT TERM
 
-if [ "$SB_STATUS" = "ENABLED" ]; then
-  warn "Secure Boot is ENABLED. systemd-boot is unsigned — the installed system will NOT boot."
-  warn "Disable Secure Boot in firmware before rebooting into the installed system."
-  read -rp "Continue the install anyway? [y/N] " a
-  [ "$a" = y ] || die "aborted — disable Secure Boot first."
-fi
+  FLAKE_HOST=""
+  DISK=""
+  CHECK_ONLY=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --check-only) CHECK_ONLY=1 ;;
+      --disk)
+        [ -n "${2:-}" ] || die "--disk needs a value."
+        DISK="$2"
+        shift
+        ;;
+      -*) die "unknown option: $1" ;;
+      *)
+        [ -z "$FLAKE_HOST" ] || die "unexpected argument: $1"
+        FLAKE_HOST="$1"
+        ;;
+    esac
+    shift
+  done
 
-# Cross-check the device disko will ACTUALLY erase against the one the prompt
-# is about to name. These are not the same thing by construction: disko is
-# invoked with --flake, never with $DISK, so it partitions whatever
-# disko.devices.disk.main.device evaluates to. $DISK only drives the preflight
-# display and the confirmation text.
-#
-# Ask the FLAKE, not a file. This grepped a per-host disko layout file under
-# $REPO/modules/disko/ (named after $FLAKE_HOST) until 2026-09-05,
-# when a consuming repo moved its layout inline and the grep silently started
-# returning nothing -- `|| true` swallowed it, $declared went empty, and the
-# mismatch branch became unreachable. A consumer's file layout is not this
-# script's business; the evaluated config is.
-#
-# Only for MODE=prestaged: a prestaged host's disko layout already exists in
-# $REPO, hardcoded, independent of whatever $DISK the preflight just picked --
-# that is exactly the gap this check closes. An interactive (new) host has no
-# nixosConfigurations entry in $REPO at all (that is known_hosts()'s
-# definition of "unknown"), so there is nothing yet to ask; write_generated_flake
-# below bakes `device = "${DISK}";` from this same $DISK into the host.nix it
-# writes, so for a generated host the device disko will use IS $DISK, by
-# construction, not by cross-check.
-if [ "$MODE" = prestaged ]; then
-  declared="$(nix eval --raw \
-    "$REPO#nixosConfigurations.$FLAKE_HOST.config.disko.devices.disk.main.device" \
-    2>/dev/null || true)"
+  banner
+  resolve_repo
 
-  if [ -z "$declared" ]; then
-    die "could not read the disko device for $FLAKE_HOST from $REPO.
-Refusing to continue: without it the confirmation below would name a disk this
-script cannot prove disko will use. If this host genuinely has no disko layout,
-it cannot be installed by this script."
+  known="$(nix eval --raw "$REPO#nixosConfigurations" \
+    --apply 'cfgs: builtins.concatStringsSep " " (builtins.attrNames cfgs)' \
+    2>/dev/null)" || true
+  [ -n "$known" ] || die "could not enumerate hosts in $REPO — is it a valid flake?"
+
+  KEY_DIR=""
+  if [ -n "$FLAKE_HOST" ] && grep -qxF -- "$FLAKE_HOST" <<<"${known// /$'\n'}"; then
+    MODE=prestaged
+    resolve_keys
+  else
+    MODE=interactive
+    [ -z "$FLAKE_HOST" ] || validate_name "$FLAKE_HOST" ||
+      die "hostname '$FLAKE_HOST' is not a valid hostname (RFC 1123: lowercase
+letters, digits and hyphens, not starting or ending with a hyphen, 1-63 chars)."
+  fi
+  resolve_disk
+
+  if [ "$CHECK_ONLY" -eq 1 ]; then
+    preflight
+    [ -z "$FAILED" ] && { say "check-only: all good."; exit 0; }
+    die "check-only: missing:$FAILED"
   fi
 
-  if [ "$declared" != "$DISK" ]; then
-    die "TARGET MISMATCH — refusing to continue.
-  disko will erase : $declared   (from $FLAKE_HOST's flake config)
-  preflight picked : $DISK
-Re-run with --disk $declared if that is the disk you mean, or fix the layout.
-This is fatal rather than a prompt: the next step destroys a disk, and a
-warning here is one the operator has been trained to accept."
+  # Anything below this line is destructive.
+  [ "$(id -u)" -eq 0 ] || die "run as root (sudo)."
+  command -v disko >/dev/null 2>&1 ||
+    die "disko is not on PATH. Run this from the emanix installer ISO."
+
+  [ "$MODE" = prestaged ] || interactive_prompts
+  preflight
+  [ -z "$FAILED" ] || die "preflight failed:$FAILED"
+
+  if [ "$SB_STATUS" = ENABLED ]; then
+    warn "Secure Boot is ENABLED. systemd-boot is unsigned — the installed system will NOT boot."
+    warn "Disable Secure Boot in firmware before rebooting into the installed system."
+    read -rp "Continue the install anyway? [y/N] " a
+    [ "$a" = y ] || die "aborted — disable Secure Boot first."
   fi
-fi
 
-# Prestaged: $DISK and $declared are proven equal by the cross-check above.
-# Interactive (new host): the device disko will use is baked from this same
-# $DISK by write_generated_flake below, so naming $DISK here is still naming
-# the disk disko will erase.
-# Show the operator their own answers before anything is destroyed. The
-# preflight above proves the MACHINE is ready; this proves we understood the
-# PERSON. Six answers were typed into a scrolling console and the next thing on
-# screen is an irreversible confirmation -- without this, the only way to check
-# a typo is to remember what you typed.
-if [ "$MODE" = interactive ]; then
-  printf '\n\033[1;36mabout to build\033[0m\n'
-  printf '  hostname    %s\n' "$FLAKE_HOST"
-  printf '  username    %s\n' "$USERNAME"
-  printf '  encryption  %s\n' "$([ "$LUKS" = true ] && echo LUKS || echo none)"
-  printf '  filesystem  %s\n' "$FSTYPE"
-  printf '  swap        %s\n' "$([ "$SWAPSIZE" = 0 ] && echo none || echo "$SWAPSIZE")"
-  printf '  graphics    %s\n' "$GPU"
-fi
+  if [ "$MODE" = prestaged ]; then
+    verify_disko_target
+  else
+    # A generated host takes its device from $DISK, so there is nothing to compare.
+    printf '\n\033[1;36mabout to build\033[0m\n'
+    printf '  hostname    %s\n' "$FLAKE_HOST"
+    printf '  username    %s\n' "$USERNAME"
+    printf '  encryption  %s\n' "$([ "$LUKS" = true ] && echo LUKS || echo none)"
+    printf '  filesystem  %s\n' "$FSTYPE"
+    printf '  swap        %s\n' "$([ "$SWAPSIZE" = 0 ] && echo none || echo "$SWAPSIZE")"
+    printf '  graphics    %s\n' "$GPU"
+  fi
 
-say "Target disk"
-lsblk -d -o NAME,SIZE,MODEL,TRAN "$DISK" || die "$DISK not present."
-printf '\033[1;31m>>> This ERASES %s completely. <<<\033[0m\n' "$DISK"
-read -rp "Type 'yes' to wipe $DISK and install $FLAKE_HOST: " ok
-[ "$ok" = yes ] || die "aborted."
+  say "Target disk"
+  lsblk -d -o NAME,SIZE,MODEL,TRAN "$DISK" || die "$DISK not present."
+  printf '\033[1;31m>>> This ERASES %s completely. <<<\033[0m\n' "$DISK"
+  read -rp "Type 'yes' to wipe $DISK and install $FLAKE_HOST: " ok
+  [ "$ok" = yes ] || die "aborted."
 
-if [ "$MODE" = interactive ]; then STEP_TOTAL=5; else STEP_TOTAL=4; fi
-
-# For a pre-staged host $REPO already knows it. For a generated one nothing
-# does yet -- write_generated_flake writes it ONCE, to a stable /tmp path
-# outside /mnt (the live ISO's /tmp is tmpfs and is not shadowed by disko's
-# mount, unlike anything under /mnt itself).
-#
-# templates/default/flake.nix pins nothing
-# and ships no flake.lock, so writing the generated flake twice -- once for
-# disko, once for nixos-install -- would let each call resolve its own
-# independent lock: disko could partition against one nixpkgs/emanix/disko
-# revision and nixos-install then build against a DIFFERENT one resolved
-# minutes later. Generating once and locking it explicitly, below, before
-# disko ever runs, is what keeps both steps pinned to identical inputs.
-FLAKE_REF="$REPO#$FLAKE_HOST"
-GEN_STAGE="/tmp/emanix-generated"
-if [ "$MODE" = interactive ]; then
-  FLAKE_REF="$GEN_STAGE#$FLAKE_HOST"
-  write_generated_flake "$GEN_STAGE"
-
-  # Locked explicitly and up front, rather
-  # than assumed as a side effect of disko's own evaluation. `nix flake lock`
-  # resolves INPUTS only -- it does not evaluate outputs -- so the missing
-  # hardware-configuration.nix (still just the '{ }' stub at this point)
-  # does not obstruct it. This also means an unreachable input or a broken
-  # template surfaces here, before the disk is touched, rather than as a
-  # build failure partway through disko or nixos-install.
-  step "Locking the generated flake's inputs"
-  nix flake lock "$GEN_STAGE" ||
-    die "could not lock $GEN_STAGE (nix flake lock failed) -- an unreachable
+  flake_ref="$REPO#$FLAKE_HOST"
+  if [ "$MODE" = interactive ]; then
+    flake_ref="$gen_stage#$FLAKE_HOST"
+    write_generated_flake "$gen_stage"
+    # Locked before the disk is touched, so an unreachable input fails here.
+    say "Locking the generated flake's inputs"
+    nix flake lock "$gen_stage" ||
+      die "could not lock $gen_stage (nix flake lock failed) -- an unreachable
 input or a broken templates/default. Fix this before anything touches the
 disk."
-fi
+  fi
 
-# --yes-wipe-all-disks: this script has ALREADY taken an explicit typed
-# confirmation naming this exact disk (above), and cross-checked the device
-# disko will actually use against the flake. disko's own dialogue asks the same
-# question a second time, which is not extra safety -- the operator has already
-# answered it -- and it hard-blocks any unattended or scripted install, which
-# is how the VM test on 2026-09-05 first hit it.
-#
-# The fallback branch passes it too. That branch fetches disko from `latest`
-# rather than the pinned input, so it is the one place this flag could in
-# principle disappear from under us; the failure would be a clean "unknown
-# option" exit BEFORE anything is written, not a half-wiped disk.
-step "Partitioning + formatting with disko"
-# disko runs with shell tracing on, so the next screenful is `+ device=...`,
-# `+ mount ...` and similar. To anyone who has not seen it, that looks like a
-# fault rather than progress. Not silenced: the trace is the only diagnostic
-# there is when a layout fails partway through destroying a disk.
-echo "    disko traces every command it runs, so this prints a wall of '+ ...'"
-echo "    lines. That is normal output, not errors."
-if command -v disko >/dev/null 2>&1; then
-  disko --mode destroy,format,mount --yes-wipe-all-disks --flake "$FLAKE_REF"
-else
-  nix run github:nix-community/disko/latest -- \
-    --mode destroy,format,mount --yes-wipe-all-disks --flake "$FLAKE_REF"
-fi
+  say "Partitioning + formatting with disko"
+  echo "    disko traces every command it runs, so this prints a wall of '+ ...'"
+  echo "    lines. That is normal output, not errors."
+  # The typed confirmation above named this disk, so disko need not ask again.
+  disko --mode destroy,format,mount --yes-wipe-all-disks --flake "$flake_ref"
 
-if [ "$MODE" = interactive ]; then
-  step "Generating a fresh host key (a new host has no secrets to decrypt)"
   install -d -m 755 /mnt/etc/ssh
-  # ssh-keygen prompts to overwrite an
-  # existing target file even with -N "" -- fatal on an unattended install,
-  # since nobody is watching the console to answer it. /mnt/etc/ssh is
-  # freshly mounted and should not already hold a key, but rm -f makes the
-  # target unambiguously fresh rather than trusting that.
-  rm -f /mnt/etc/ssh/ssh_host_ed25519_key /mnt/etc/ssh/ssh_host_ed25519_key.pub
-  ssh-keygen -q -t ed25519 -N "" -C "$FLAKE_HOST" -f /mnt/etc/ssh/ssh_host_ed25519_key
+  if [ "$MODE" = interactive ]; then
+    say "Generating a fresh host key (a new host has no secrets to decrypt)"
+    ssh-keygen -q -t ed25519 -N "" -C "$FLAKE_HOST" -f /mnt/etc/ssh/ssh_host_ed25519_key
 
-  # Copy the ALREADY-LOCKED tree forward rather than regenerating it: `nix
-  # flake lock` above produced $GEN_STAGE/flake.lock, and carrying that file
-  # forward is what keeps nixos-install building against the exact revisions
-  # disko just partitioned against, instead of re-resolving (and possibly
-  # drifting).
-  install -d -m 755 /mnt/etc/nixos
-  cp -r "$GEN_STAGE/." /mnt/etc/nixos/
-  # This does not hope disko produced a
-  # lock as a side effect -- it confirms the copy carried the one `nix flake
-  # lock` deliberately made above. Failing here would mean the copy itself
-  # went wrong, not that locking was skipped.
-  [ -s /mnt/etc/nixos/flake.lock ] ||
-    die "the copy from $GEN_STAGE to /mnt/etc/nixos did not carry a
-flake.lock, even though nix flake lock succeeded against $GEN_STAGE above --
-refusing to install unpinned. Something is wrong with the copy step; do not
-proceed without finding out why."
-  FLAKE_REF="/mnt/etc/nixos#$FLAKE_HOST"
+    # The locked tree is copied, so nixos-install builds what disko evaluated.
+    install -d -m 755 /mnt/etc/nixos
+    cp -r "$gen_stage/." /mnt/etc/nixos/
+    [ -s /mnt/etc/nixos/flake.lock ] || die "no flake.lock in /mnt/etc/nixos; refusing to install unpinned."
+    flake_ref="/mnt/etc/nixos#$FLAKE_HOST"
+    # --no-filesystems: mkDisk already defines the file systems and swap, and a
+    # second definition makes nixos-install fail.
+    nixos-generate-config --show-hardware-config --no-filesystems --root /mnt \
+      > /mnt/etc/nixos/hardware-configuration.nix
+  else
+    say "Injecting the $FLAKE_HOST host key (so agenix decrypts on first boot)"
+    install -m 600 "$HOST_KEY"     /mnt/etc/ssh/ssh_host_ed25519_key
+    install -m 644 "$HOST_KEY.pub" /mnt/etc/ssh/ssh_host_ed25519_key.pub
+  fi
 
-  # Only now generate hardware-configuration.nix -- overwriting the stub --
-  # since /mnt is finally the real target, not the live ISO's own overlay.
-  # A local file changing after the lock above is fine; it is not an input.
-  #
-  # --no-filesystems: without it, nixos-generate-config emits `fileSystems`
-  # AND `swapDevices` entries for the disks it finds already mounted at
-  # /mnt -- i.e. the ones disko just partitioned and mounted moments ago --
-  # at normal priority. The template's host.nix (via emanix.lib.mkDisk, emanix's
-  # lib/disk.nix) already defines both from the SAME mounts, so
-  # nixos-install then fails with
-  # "The option `fileSystems."/".device' has conflicting definition
-  # values", after the disk has already been wiped. One flag suppresses
-  # both kinds of entry (nixos-generate-config's own --help: "Omit file
-  # systems (in particular the ones for / and /boot) and swap devices from
-  # the hardware configuration"), so no separate swapDevices handling is
-  # needed even though mkDisk can add a swap partition --
-  # --no-filesystems already covers it.
-  nixos-generate-config --show-hardware-config --no-filesystems --root /mnt \
-    > /mnt/etc/nixos/hardware-configuration.nix
-else
-  step "Injecting the $FLAKE_HOST host key (so agenix decrypts on first boot)"
-  install -d -m 755 /mnt/etc/ssh
-  install -m 600 "$HOST_KEY"     /mnt/etc/ssh/ssh_host_ed25519_key
-  install -m 644 "$HOST_KEY.pub" /mnt/etc/ssh/ssh_host_ed25519_key.pub
-fi
+  say "Installing $FLAKE_HOST"
+  printf '    Emacs and the EWM compositor are COMPILED here, not downloaded --\n'
+  printf '    they are not in cache.nixos.org. On few cores this is the longest\n'
+  printf '    step of the install by a wide margin. Nothing is wrong.\n'
+  nixos-install --flake "$flake_ref" --no-root-password
+  SYSTEM_INSTALLED=1
 
-# "a few minutes" was wishful. The target is an empty disk, so nothing of this
-# system's closure is present and nixos-install cannot simply copy it — that is
-# true of EVERY install here, pre-staged or interactive.
-#
-# Measured 2026-09-05 on a reference desktop host: of the 346 store paths the
-# Emacs/EWM half of a desktop host needs, 295 (1.82 GiB) come from
-# cache.nixos.org, but 51 must be COMPILED locally. That is ewm-core -- Rust,
-# via Smithay -- and ~50 elisp
-# packages. The elisp is uncacheable for a structural reason worth knowing:
-# every package is rebuilt against the host's OWN Emacs -- the pwayl/Skia fork
-# on EWM hosts, emacs-unstable-pgtk elsewhere -- so even wholly ordinary ones
-# (emacs-xref, emacs-project, emacs-eldoc) exist in the public cache only as
-# builds against a DIFFERENT Emacs.
-#
-# The output is small -- ~81 MiB -- so the cost is CPU time, not bandwidth, and
-# it scales with core count. No time estimate is printed on purpose: the only
-# datum so far is a 4-core VM that had not finished at 15 minutes, and that is
-# not a number worth quoting at someone. A binary cache would remove this step
-# entirely; 81 MiB fits any free tier.
-step "Installing $FLAKE_HOST"
-printf '    Emacs and the EWM compositor are COMPILED here, not downloaded --\n'
-printf '    they are not in cache.nixos.org. On few cores this is the longest\n'
-printf '    step of the install by a wide margin. Nothing is wrong.\n'
-nixos-install --flake "$FLAKE_REF" --no-root-password
-# From here on the machine is INSTALLED. Every remaining step is a finishing
-# touch on a system that already exists, so cleanup_target must stop telling
-# the operator to re-run an installer that would wipe it. See its comment.
-SYSTEM_INSTALLED=1
+  if [ "$MODE" = prestaged ]; then
+    # The consuming flake defines the account; its home is the only one there.
+    USERNAME="$(nixos-enter --root /mnt -c 'ls /home | head -1' 2>/dev/null || true)"
+    while ! validate_name "${USERNAME:-}"; do
+      warn "could not determine the account name from /mnt/home."
+      read -rp "Username for this machine's account: " USERNAME
+    done
+  fi
+  set_password "$USERNAME"
 
-if [ "$MODE" = prestaged ]; then
-  # The username is defined by the consuming flake's host config. Probe the
-  # mounted home dir (the only user that exists at this point), else prompt.
-  # Interactive mode already has USERNAME from interactive_prompts.
-  #
-  # `|| true`: this is a bare command substitution under `set -e`, and a
-  # nixos-enter failure here would otherwise kill the installer AFTER a
-  # successful nixos-install -- the most expensive possible moment.
-  USERNAME="$(nixos-enter --root /mnt -c 'ls /home | head -1' 2>/dev/null || true)"
-  while ! validate_username "${USERNAME:-}"; do
-    warn "could not determine the account name from /mnt/home."
-    read -rp "Username for this machine's account: " USERNAME
-  done
-fi
-
-# Belt and braces: interactive mode set USERNAME long before the disk was
-# touched, so a bug upstream would surface here rather than as a bare `passwd`.
-validate_username "$USERNAME" ||
-  die "internal error: refusing to run passwd with username '$USERNAME'.
-An empty or malformed name here would set ROOT's password in the chroot while
-the real account stays passwordless."
-
-# Retried and bounded inside set_password_interactively; the empty-username
-# guard above closed the path INTO passwd, and that function closes its OUTCOME.
-# An unattended console that keeps failing must eventually stop and say something
-# actionable rather than loop forever.
-set_password "$USERNAME"
-
-say "$FLAKE_HOST installed."
-copy_staged_flake "$USERNAME"
-# Anything that still touches the mounted target (e.g. copying a directory
-# into the installed system) belongs ABOVE this line -- once INSTALL_OK is set,
-# a failure past this point no longer unmounts /mnt for a retry.
-INSTALL_OK=1
-# What to say here depends entirely on which mode ran, and getting it wrong
-# sends someone to a dead end on their very first action.
-#
-# A generated host has NO emanix.firstboot.text -- templates/default does not
-# set it -- so it inherits the distribution's stub, which prints "No first-boot
-# steps are configured. Set emanix.firstboot.text in your consuming flake."
-# Telling a new user to run that as their first command is the worst moment in
-# the flow: an instruction that does nothing, naming a concept they have never
-# met. firstboot is the CONSUMER's seam -- meaningful for a fleet whose flake
-# fills it in, meaningless for a host this installer just invented.
-if [ "$MODE" = interactive ]; then
-  cat <<'ENDNOTE'
+  say "$FLAKE_HOST installed."
+  copy_staged_flake "$USERNAME"
+  # Nothing after this line may need /mnt: cleanup_target stops unmounting it.
+  INSTALL_OK=1
+  if [ "$MODE" = interactive ]; then
+    cat <<'ENDNOTE'
 
   Remove the USB and reboot. You will land in Emacs -- it is the desktop here,
   not an app running inside one.
@@ -1207,14 +569,12 @@ if [ "$MODE" = interactive ]; then
   A welcome buffer explains the rest and offers to turn /etc/nixos into a git
   repo you own. Everything else is at https://emanix.net
 ENDNOTE
-else
-  echo "After reboot (remove the USB), log in and run:  emanix-firstboot"
-fi
-# [Y/n]: after a successful install rebooting is what essentially everyone
-# wants next, and defaulting to No reads as though something is still wrong.
-# `|| r=n` for the unattended run. Its stdin ends at the last answer, so this
-# read hits EOF: under set -e that would end a SUCCESSFUL install with a non-zero
-# status, and without set -e the case below would default to rebooting a machine
-# with nobody there to remove the stick.
-read -rp "Reboot now? [Y/n] " r || r=n
-case "$r" in [Nn]*) : ;; *) reboot ;; esac
+  else
+    echo "After reboot (remove the USB), log in and run:  emanix-firstboot"
+  fi
+  # EOF means an unattended run: nobody is there to remove the USB.
+  read -rp "Reboot now? [Y/n] " r || r=n
+  case "$r" in [Nn]*) : ;; *) reboot ;; esac
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then main "$@"; fi

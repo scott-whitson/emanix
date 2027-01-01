@@ -1,25 +1,7 @@
 name: CI
 
-# emanix's validation used to be entirely voluntary: the README says to run
-# `nix flake check`, and nothing ran it for you. This file is the floor.
-#
-# Two jobs, split by COST. `nix flake check` runs all 21 checks; eleven of
-# them build something, and six of those build Emacs (ewm-screenshot,
-# modeline-segments, prose, terminal, theme-switch, welcome). The other five that
-# build are disk-layout, palette-colour, palette-contrast, palette-freshness
-# and platform-neutral.
-# The remaining ten decide at EVALUATION -- welcome-keys was moved to that
-# shape, so it gates a pull request now.
-# The `role-*` checks and template-host are cheap only because they compute a
-# derivation path instead of building one. So the PR job EVALUATES every check
-# with `--no-build`, plus the one check it names and builds (retired-names, an
-# eval-time scan wrapped in a trivial derivation); the main job builds them.
-#
-# What this deliberately does NOT do: build a workstation closure. The `role-*`
-# and template-host checks compute a drvPath under `unsafeDiscardStringContext`
-# and realize nothing (see flake.nix). CI must not become the thing that starts
-# realizing them — that rule is the reason the checks are safe to run on a
-# machine you are using.
+# The pull request job evaluates every check and builds none. The main jobs
+# build them, which compiles Emacs, and install a host in a VM.
 
 on:
   push:
@@ -31,9 +13,6 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# Nothing in this workflow writes to the repository, so the token is narrowed to
-# reading it. An explicit block is also what zizmor's excessive-permissions rule
-# asks for, and it bounds what a compromised action here could reach.
 permissions:
   contents: read
 
@@ -45,61 +24,11 @@ jobs:
       - uses: actions/checkout@v5
       - uses: cachix/install-nix-action@v31
 
-      # `nix develop -c`, not `nix run nixpkgs#...`: the devShell already
-      # declares these four tools and takes them from the flake's pinned
-      # nixpkgs, so the gate cannot drift from what a contributor runs by
-      # hand.
-      - name: Formatting (nixpkgs-fmt --check)
-        run: nix develop -c nixpkgs-fmt --check .
-      - name: deadnix
-        run: nix develop -c deadnix .
-      - name: statix
-        run: nix develop -c statix check .
-
-      # Evaluate every check and every package, and build none of them. This is
-      # where most errors surface — a broken Home Manager module, a renamed
-      # upstream option, a template that no longer evaluates — at a fraction of
-      # the main job's cost. `nix flake check` evaluates `packages.*` too, and
-      # does not build them; only `checks.*` are built.
-      #
-      # The flake has to stay free of import-from-derivation for that to hold.
-      # Evaluation that reads a file out of a derivation cannot be satisfied
-      # when building is forbidden, and it fails as
-      # "path '...-ewm-patched.drv' is not valid" -- which is what this job did
-      # until modules/ewm.nix stopped patching ewm before importing it.
-      - name: Evaluate every check (build nothing)
-        run: nix flake check --no-build -L
-
-      # The 2026-08-30 rename. Cheap (a trivial derivation over an eval-time
-      # scan), and the only guard against comments that name directories which
-      # no longer exist. Kept as its own step so that removing the check from
-      # flake.nix fails here rather than silently reducing coverage.
-      - name: Retired directory names
-        run: nix build .#checks.x86_64-linux.retired-names
-
-      # No flake inputs required: lib/disk.nix is a pure generator, and the
-      # script only runs `nix eval --impure` against it.
-      - name: Disk layout (golden fixtures)
-        run: ./tests/disk-layout.sh
-
-      # Exercises the pre-staged vs interactive mode boundary on the real
-      # installer. `--check-only`, so it never touches a disk.
-      - name: Installer mode boundary
-        run: ./tests/installer-modes.sh
-
-      # The global git config must be writable or `gh auth login` and every
-      # `git config --global` fail against home-manager's read-only store
-      # symlink. Scratch HOME, no store, no network, no root.
-      - name: Global git config is writable
-        run: ./tests/gitconfig-writable.sh
+      - name: Static checks
+        run: nix develop -c tests/static.sh
 
   emacs:
     name: Full flake check and the init guard
-    # Not on pull requests: this job builds Emacs packages. Add a Cachix cache
-    # (and its auth token as a secret) if the runtime becomes the reason you
-    # skip it. Note `nix flake check` does NOT cover tests/init-guard.sh by
-    # design — it wants a live filesystem and real subprocess I/O — which is
-    # exactly what a runner has and a build sandbox does not, so it runs here.
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
@@ -109,12 +38,27 @@ jobs:
       - name: nix flake check
         run: nix flake check -L
 
-      # The guard asserts the loader's behaviour against a real config.el, so
-      # it needs the distribution's own Emacs — a stock one lacks the packages
-      # that file requires. `.#emacs` is that build; before it existed the test
-      # silently depended on the machine running it already having emanix
-      # deployed.
+      # Not a flake check: it needs a real filesystem and the distribution's
+      # own Emacs, because it loads the real config.el.
       - name: init guard
         run: |
           emacs=$(nix build --no-link --print-out-paths .#emacs)
           EMACS="$emacs/bin/emacs" ./tests/init-guard.sh
+
+  install:
+    name: Install to a virtual disk and boot it
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+      # The runner's /dev/kvm is not writable by the runner user.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: cachix/install-nix-action@v31
+      - name: Install test
+        run: nix build .#install-test -L

@@ -1,9 +1,6 @@
 ;;; emanix-ewm-test.el --- ERT tests -*- lexical-binding: t; -*-
 
-;; The PrintScreen command, without EWM, grim, slurp or a Wayland session: the
-;; three subprocesses are stubbed and the choice is injected, so what is under
-;; test is the orchestration -- when slurp runs, what grim is told, what happens
-;; to the temp file, and what reaches the kill ring.
+;; The three subprocesses are stubbed and the choice is injected.
 
 (require 'ert)
 (require 'cl-lib)
@@ -17,7 +14,7 @@
   "Exit status the slurp stub returns. Non-zero is how slurp reports a cancel.")
 (defvar emanix-ewm-test--grim-status 0
   "Exit status the grim stub returns.")
-(defvar emanix-ewm-test--action 'save
+(defvar emanix-ewm-test--action ?s
   "What the choice stub returns.")
 
 (defun emanix-ewm-test--call-process (program &optional infile _dest _display &rest args)
@@ -37,7 +34,7 @@
          (emanix-ewm-test--geometry "10,20 300x400")
          (emanix-ewm-test--slurp-status 0)
          (emanix-ewm-test--grim-status 0)
-         (emanix-ewm-test--action 'save))
+         (emanix-ewm-test--action ?s))
      (cl-letf (((symbol-function 'call-process) #'emanix-ewm-test--call-process)
                ((symbol-function 'emanix/ewm--choose-action)
                 (lambda () emanix-ewm-test--action)))
@@ -76,7 +73,7 @@
   (emanix-ewm-test--stub
     (let* ((dir (make-temp-file "emanix-shots-" t))
            (emanix/screenshot-directory dir)
-           (emanix-ewm-test--action 'copy))
+           (emanix-ewm-test--action ?c))
       (emanix/ewm-screenshot)
       (let ((temp (emanix-ewm-test--infile "wl-copy")))
         (should temp)
@@ -90,7 +87,7 @@
   (emanix-ewm-test--stub
     (let* ((dir (make-temp-file "emanix-shots-" t))
            (emanix/screenshot-directory dir)
-           (emanix-ewm-test--action 'both))
+           (emanix-ewm-test--action ?b))
       (emanix/ewm-screenshot)
       (should (= 1 (length (emanix-ewm-test--pngs dir))))
       (should (string-prefix-p (file-name-as-directory dir)
@@ -107,10 +104,7 @@
       (should (= 1 (length (emanix-ewm-test--args "grim")))))))
 
 (ert-deftest emanix-ewm-screenshot-cancelled-selection-does-nothing ()
-  "A cancelled slurp is not an error, and grim never runs.
-slurp reports a cancel as a non-zero exit; empty output at exit 0 is the other
-shape that reaches the same nil, and both are asserted because the stub used to
-return 0 unconditionally -- so only the second one was ever exercised."
+  "A cancelled slurp (non-zero exit, or empty output) never runs grim."
   (emanix-ewm-test--stub
     (let ((emanix-ewm-test--slurp-status 1))
       (emanix/ewm-screenshot)
@@ -123,15 +117,8 @@ return 0 unconditionally -- so only the second one was ever exercised."
       (should-not (emanix-ewm-test--call "grim")))))
 
 (ert-deftest emanix-ewm-screenshot-quit-at-the-prompt-clears-the-temp ()
-  "C-g at the prompt is not a choice, and the temp PNG still goes.
-The prompt's cancel key is handled as a nil choice; quit is the path that leaves
-`emanix/ewm-screenshot' early, which is why the cleanup is an unwind-protect
-rather than one delete per branch.
-
-Caught with `condition-case', NOT `should-error': the `error' condition class
-does not include `quit', so should-error lets the quit escape to ERT, which
-records QUIT for the whole test and never reaches the assertion below it. That
-version built green and asserted nothing."
+  "C-g at the prompt still deletes the temp PNG.
+`should-error' does not catch `quit', hence the `condition-case'."
   (emanix-ewm-test--stub
     (let ((temp (make-temp-file "emanix-ewm-test-" nil ".png")))
       (cl-letf (((symbol-function 'make-temp-file) (lambda (&rest _) temp))
@@ -153,13 +140,15 @@ version built green and asserted nothing."
           (should-error (emanix/ewm-screenshot) :type 'user-error))
         (should-not (file-exists-p temp))))))
 
-(ert-deftest emanix-ewm-choose-action-maps-keys-to-symbols ()
-  "Each prompt key maps to its action; cancel (and anything else) is nil."
-  (dolist (case '((?s . save) (?c . copy) (?b . both) (?q . nil)))
-    (cl-letf (((symbol-function 'read-multiple-choice)
-               (lambda (&rest _) (list (car case) "name"))))
-      (should (eq (emanix/ewm--choose-action) (cdr case))))))
-
+(ert-deftest emanix-ewm-screenshot-cancel-at-the-prompt-saves-nothing ()
+  "The prompt's cancel key discards the capture."
+  (emanix-ewm-test--stub
+    (let* ((dir (make-temp-file "emanix-shots-" t))
+           (emanix/screenshot-directory dir)
+           (emanix-ewm-test--action ?q))
+      (emanix/ewm-screenshot)
+      (should-not (emanix-ewm-test--call "wl-copy"))
+      (should-not (emanix-ewm-test--pngs dir)))))
 
 ;;; Host clipboard bridge
 

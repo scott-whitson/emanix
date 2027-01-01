@@ -1,54 +1,22 @@
-# The ONE emanix Emacs build SITE. Owns the package set and the derivation —
-# mkEmacs is the only way to build it. Which base it builds on is the caller's
-# choice because it is the host's: the EWM tier runs the GPU build
-# (emacs/pwayl.nix), the rest of the fleet a pgtk one, and both are the same
-# Emacs version so that one package list and one set of checks describe every
-# host.
-#
-# It used to also own an org ELPA pin, working around an emacs-overlay snapshot
-# that resolved org with a stale hash. That override said "until inputs are
-# regenerated upstream" and then outlived the condition: the 2026-09-01 overlay
-# resolves org 9.8.10 correctly, while the override still forced 9.8.7's
-# tarball URL — which GNU ELPA had rotated away, since it serves only each
-# package's current version. The workaround became the outage. Every host
-# failed to build with a 404 buried under a long dependency cascade, and it
-# would have hit a fresh install even sooner.
-#
-# Lesson worth keeping: a pin that hardcodes an ELPA URL has an expiry date
-# nobody writes down. If org ever needs pinning again, pin it to something
-# content-addressed that upstream does not delete.
-#
-# Until 2026-08-18 this file exported `orgOverride` and `list` and each
-# consumer assembled its own emacsWithPackages from them, so ewm.nix and
-# emacs-daemon.nix carried the same expression twice, differing only in the
-# EWM package. Any change to the base derivation had to be made in both or
-# EWM and non-EWM hosts quietly got different Emacsen. Callers now pass
-# what differs and nothing else.
+# The one emanix Emacs build site: the package list and `mkEmacs`.
 { pkgs, ... }:
 let
   list = epkgs: with epkgs; [
     meow
     avy
-    ace-window # replaces other-window on C-x o: overlays an `aw-keys'
-    # letter on each window once there are three or more. Depends on avy,
-    # already listed directly above.
+    ace-window
     vertico
     orderless
     consult
     marginalia
     embark
-    embark-consult # embark.el requires it itself once consult is loaded, and warns if absent
+    embark-consult # embark warns without it once consult is loaded
     corfu
     dirvish
     magit
     org-roam
     org
     catppuccin-theme
-    # --- Markdown rendering (markdown-modern replaces markdown-mode) ---
-    # markdown-modern is a full major mode (derived from text-mode) that renders
-    # markdown inline using text properties and overlays, in the spirit of
-    # org-modern.  It replaces both markdown-mode (the major mode) and the
-    # markdown half of emanix-prose.el (face remaps, table boxes, reveal).
     (trivialBuild {
       pname = "markdown-modern";
       version = "2.0.0";
@@ -58,90 +26,38 @@ let
         rev = "58e1d0e6cdeaa6c8610bb90acdf3ba3083e22ae1";
         hash = "sha256-i9I1jGr3ixbcOyRqpblCC+ehCfuMKzeUmTwB0V/+Auk=";
       };
-      # The lisp/ files are not at the source root; copy them up so
-      # trivialBuild's batch-byte-compile *.el finds them.
+      # trivialBuild compiles *.el at the source root only.
       preBuild = ''
         cp lisp/*.el .
       '';
-      packageRequires = [ ];
     })
-    # --- Prose rendering (emanix-prose.el) ---
-    # Now org-only: markdown rendering is handled by markdown-modern.
-    visual-fill-column # centered reading column; org prose buffers
-    org-modern # bullets, block framing, tag/timestamp styling for org
-    org-appear # reveal org emphasis markers at point
-
-    # --- Terminal ---
-    # ghostel is THE buffer terminal, C-c t.
-    #
-    # vterm sat beside it as a fallback from 2026-08-25, on the reasoning that
-    # ghostel puts a native Zig module in the critical path and a broken one
-    # should cost a terminal rather than a working Emacs. That was a
-    # time-boxed hedge ("retire vterm only once ghostel has weeks on it") and
-    # the weeks happened: removed 2026-09-10. The hedge it replaced is still
-    # in place and is the better one -- ghostty is installed on every host and
-    # is an independent window that survives an Emacs wedge entirely, which a
-    # second in-Emacs terminal never could.
-    ghostel
-    transient # magit needs it; listed since ghostel's menu uses it directly
-
-    # --- Code editing ---
-    # Emacs 31 already ships the hard parts: project.el, eglot (LSP client),
-    # flymake, xref, python-ts-mode, html-ts-mode and css-ts-mode are all
-    # built in — the last two only ever looked absent because this list
-    # shipped no grammars for them.
-    nix-ts-mode # no Nix major mode is built in; the tree-sitter one is current
-    apheleia # async format-on-save that preserves point and undo history
-    # Tree-sitter grammars. These land in <deps>/lib/*.so, which Emacs does NOT
-    # search by default (verified 2026-08-07: without the treesit-extra-load-path
-    # fixup in config.el the *-ts-modes silently fail to activate). Add a language
-    # here AND nowhere else — config.el discovers whatever this list provides.
+    visual-fill-column
+    org-modern
+    org-appear
+    transient # ghostel's menu uses it directly
+    nix-ts-mode
+    apheleia
+    # Grammars land in <deps>/lib, which Emacs does not search; config.el adds
+    # it to `treesit-extra-load-path'.
     (treesit-grammars.with-grammars (g: [
       g.tree-sitter-nix
       g.tree-sitter-python
       g.tree-sitter-html
       g.tree-sitter-css
-      # markdown-modern requires both grammars for tree-sitter parsing.
       g.tree-sitter-markdown
       g."tree-sitter-markdown-inline"
     ]))
   ];
 in
 {
-  # The sole build site. Both arguments are the caller's difference, and
-  # neither has a default:
-  #
-  #   base           this host's Emacs — emacs/pwayl.nix on EWM hosts, a pgtk
-  #                  build elsewhere. Required, because a default here is a
-  #                  variant decision made by accident: this used to hardcode
-  #                  pkgs.emacs-pgtk, so a caller that wanted the GPU build had
-  #                  no way to ask for it and no way to notice it did not get
-  #                  it.
-  #   extraPackages  what the caller adds on top of the shared list. ewm.nix
-  #                  appends EWM's own package, which this file cannot know
-  #                  about, so the seam takes a value rather than naming a
-  #                  variant.
-  #   nativeModules  whether `base` can build a package that compiles a native
-  #                  module. Neomacs implements the module ABI — it is how
-  #                  ewm-core loads into it — but it installs no
-  #                  `emacs-module.h`, so ghostel's Zig build stops at
-  #                  ensureEmacsModuleHeaderExists before it compiles anything.
-  #                  Defaults true because every GNU base ships the header.
-  #
-  # Named rather than detected: the header is the only reason ghostel is
-  # dropped, and a silent filter would hide a second one appearing.
-  #
-  # A build without ghostel gets eat, a terminal in pure elisp, so `C-c t`
-  # (lisp/emanix-terminal.el) still opens one. `epkgs ? eat` because a package
-  # set without it must cost the better fallback and not the build: the key
-  # then ends at the built-in ansi-term.
+  # base           the host's Emacs derivation.
+  # extraPackages  what the caller adds to the shared list.
+  # nativeModules  false for a base that ships no `emacs-module.h` (Neomacs):
+  #                ghostel cannot build there, so the build gets eat instead.
   mkEmacs = { base, extraPackages ? (_: [ ]), nativeModules ? true }:
     (pkgs.emacsPackagesFor base).emacsWithPackages
       (epkgs:
-        builtins.filter
-          (p: nativeModules || !(builtins.elem (p.pname or "") [ "ghostel" ]))
-          (list epkgs)
-        ++ pkgs.lib.optionals (!nativeModules) [ epkgs.eat ]
+        list epkgs
+        ++ [ (if nativeModules then epkgs.ghostel else epkgs.eat) ]
         ++ extraPackages epkgs);
-
 }

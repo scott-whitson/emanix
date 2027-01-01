@@ -1,46 +1,17 @@
-# Minimal host config. Everything opinionated is the distribution's job; this
-# file holds only what emanix cannot know.
+# What emanix cannot know about this host.
 { config, ... }:
 {
-  # emanix.gui and emanix.src.liveElisp are Home Manager options
-  # (home/theme.nix), not NixOS ones — this module is spliced
-  # into extraModules, which are NixOS modules, so they must be set through
-  # home-manager.users.<username> rather than at the top level.
-  # config.emanix.username is the NixOS-level option mkHost sets from its own
-  # `username` argument, so it names the right user without this file having
-  # to repeat it. Both are set in ONE attrset here rather than as two
-  # separate dotted-path assignments — Nix rejects two attrpaths that share
-  # the same `${...}`-interpolated segment ("dynamic attribute ... already
-  # defined"), since it cannot tell statically that they name the same key.
   home-manager.users.${config.emanix.username}.emanix = {
     gui = true;
-
-    # This host has no emanix checkout (that only exists on machines that
-    # cloned the distro to hack on it), so the live-elisp symlinks that
-    # option defaults to would dangle:
-    # ~/.config/emacs/{config.el,fallback.el,init.el,lisp} would point into a
-    # $HOME/projects/emanix that was never created — no welcome buffer, no
-    # keybindings, no fallback. See home/theme.nix's own doc
-    # for src.liveElisp: "Disable on hosts with no checkout." Copied into the
-    # store instead; edits need a rebuild, which is the correct trade for a
-    # generated host.
+    # This host has no emanix checkout, so the elisp is copied into the store.
     src.liveElisp = false;
   };
 
-  # Opt in to autologin only if this machine's disk is encrypted. Without
-  # encryption, autologin means physical access alone yields a logged-in
-  # session — see modules/ewm.nix for why this is the host's
-  # decision and not the distribution's.
+  # Enable autologin only if the disk is encrypted. Without encryption,
+  # physical access gives a logged-in session.
   # services.getty.autologinUser = "youruser";
 
-  # disko lays out an EF00 ESP at /boot (via emanix.lib.mkDisk, emanix's
-  # lib/disk.nix) and the installer warns when Secure Boot is on that
-  # systemd-boot is unsigned — so
-  # systemd-boot, not grub, is the loader a generated host actually gets.
-  # Neither emanix nor the template set a bootloader anywhere else; without
-  # this a generated host fails NixOS's own assertion ("You must set the
-  # option `boot.loader.grub.devices'") after the disk has already been
-  # partitioned.
+  # mkDisk makes an EFI system partition at /boot, so the loader is systemd-boot.
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;
 

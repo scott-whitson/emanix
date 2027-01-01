@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
-# emanix-init — turn the config the installer generated into a repo you own.
-#
-# The installer writes the minimum to boot, into /etc/nixos. That is enough to
-# run and not enough to live in: no git, no history, root-owned, and nowhere to
-# put a secret. This moves it somewhere you can work, proves it still
-# evaluates, and stops.
-#
-# Safe to re-run: it refuses rather than overwrites.
+# emanix-init copies the config the installer generated in /etc/nixos to
+# ~/flake as a git repo you own. It never overwrites an existing directory.
 set -euo pipefail
 
 say()  { printf '\n\033[1;36m==>\033[0m %s\n' "$*"; }
@@ -27,27 +21,19 @@ will not overwrite a directory it did not create."
 say "Copying $SRC to $DEST"
 mkdir -p "$DEST"
 cp -r "$SRC/." "$DEST/"
-chown -R "$(id -u):$(id -g)" "$DEST"
 chmod -R u+w "$DEST"
 
 say "Adding a keys directory and .gitignore"
 mkdir -p "$DEST/keys"
 cat > "$DEST/.gitignore" <<'EOF'
-# Private host key halves. The .pub halves ARE committed: they are the
-# recipients your secrets are encrypted to, and the installer verifies a
-# staged private key against them.
+# Private host keys. The .pub halves are committed: secrets are encrypted to them.
 keys/*_host_ed25519
 result
 result-*
 EOF
 
-# The machine already has a host key -- the installer generated it. Publishing
-# the public half here is what lets secrets be encrypted TO this machine later.
+# The public half of this machine's host key is the recipient for its secrets.
 if [ -f /etc/ssh/ssh_host_ed25519_key.pub ]; then
-  # A silent `|| echo host` fallback here would mis-name the key file as
-  # host_host_ed25519.pub whenever `nix eval` fails, instead of saying so --
-  # and a mis-named recipient file is exactly the kind of thing that only
-  # surfaces much later, as agenix failing to decrypt. Die and say why.
   host="$(nix eval --raw --file "$DEST/host.nix" hostName 2>/dev/null)" ||
     die "could not read hostName from $DEST/host.nix (nix eval failed) --
 refusing to guess a name for the key file."

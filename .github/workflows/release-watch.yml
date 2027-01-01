@@ -1,0 +1,20 @@
+name: Release watch
+
+# Fails when nixpkgs has a stable branch newer than the one flake.nix names.
+# NixOS ends support for a release one month after the next one ships, and
+# GitHub mails the owner when a scheduled run fails.
+
+on:
+  schedule:
+    - cron: "0 12 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: tests/release-watch.sh

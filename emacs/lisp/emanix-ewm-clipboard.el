@@ -1,32 +1,16 @@
 ;;; emanix-ewm-clipboard.el --- Host clipboard bridge for nested EWM -*- lexical-binding: t; -*-
 
-;; When EWM runs on its nested backend, it is one window inside a host
-;; compositor and serves its own Wayland socket to its clients.  EWM keeps the
-;; clipboard on that socket only: a kill reaches EWM's selection, and EWM
-;; installs `ignore' as the paste function.  The host compositor's clipboard
-;; and everything bridged to it are never read or written, so copy and paste
-;; between the EWM session and the host's other windows does nothing in
-;; either direction.
+;; Nested EWM keeps the clipboard on its own Wayland socket. This mirrors Emacs
+;; kills to the host compositor with wl-copy and reads it with wl-paste.
 ;;
-;; This bridge mirrors Emacs kills to the host with wl-copy and reads the host
-;; with wl-paste on yank.  The host is the WAYLAND_DISPLAY Emacs was started
-;; with, from `initial-environment'.  EWM's DRM backend starts from a tty with
-;; no WAYLAND_DISPLAY, so there the bridge resolves no host and does nothing.
-;;
-;; ponytail: only Emacs is bridged.  A client of EWM's own socket that copies
-;; reaches the kill ring through EWM's selection-changed event, and that event
-;; does not reach the host.  The upgrade path is a selection bridge inside the
-;; nested backend itself, which would cover every client.
+;; ponytail: only Emacs is bridged, not EWM's other clients. The upgrade path
+;; is a selection bridge inside the nested backend.
 
 (defconst emanix/ewm-clipboard--paste-timeout "1"
-  "Seconds wl-paste may run before a yank gives up on the host.
-Emacs is the compositor, so a paste that blocks on a wedged host freezes
-every window in the session.  The timeout turns that into an empty paste.")
+  "Seconds wl-paste may run; a wedged host would freeze the compositor.")
 
 (defvar emanix/ewm-clipboard--last nil
-  "The text most recently exchanged with the host clipboard.
-A paste that returns it again is not new, so the paste function returns nil
-and the kill ring does not grow a duplicate on every yank.")
+  "The text most recently exchanged with the host clipboard.")
 
 (defun emanix/ewm-clipboard--host ()
   "The host compositor's WAYLAND_DISPLAY, or nil when EWM is not nested."
@@ -43,9 +27,7 @@ and the kill ring does not grow a duplicate on every yank.")
 
 (defun emanix/ewm-clipboard-cut (text)
   "Copy TEXT to the host clipboard, when EWM is nested.
-Advice after `ewm--interprogram-cut-function', so EWM's own selection is
-still set first.  wl-copy stays running to serve the selection, which is
-why it is started asynchronously."
+wl-copy stays running to serve the selection, so it is asynchronous."
   (when-let* ((host (emanix/ewm-clipboard--host)))
     (setq emanix/ewm-clipboard--last text)
     (with-demoted-errors "emanix host clipboard: %S"

@@ -1,27 +1,6 @@
-# What EWM needs from a GPU.
-#
-# EWM launches from tty1 autologin at boot and loses the DRM-master race
-# against late GPU bring-up, so the driver must be in the INITRD, forced to
-# load. This was verified with amdgpu, and the same comment used to be written
-# twice — once per machine — in a consumer's repo, which is what identified it
-# as a fact about the compositor rather than about one laptop.
-#
-# boot.initrd.kernelModules, not availableKernelModules: the latter only
-# PERMITS a module in the initrd, and nixos-generate-config already writes it.
-# Nothing generate-config produces forces the load, which is why this option
-# cannot be derived from a generated hardware-configuration.nix.
-#
-# NixOS tier, not Home Manager: it drives boot.*, which HM cannot reach.
-#
-# amd:   verified on three AMD machines.
-# intel: REASONED, NOT VERIFIED. The DRM-master race is a property of starting
-#        a compositor before userspace has settled, not a property of amdgpu,
-#        and i915 is the equivalent module. Applying a verified mechanism to a
-#        second driver is a different act from inventing a config, but it is
-#        not a test. If you have an Intel machine and this is wrong, say so.
-# nvidia: deliberately absent. Wayland plus the proprietary driver is a
-#        project, not a line, and shipping a guess here would be a claim the
-#        distribution cannot back.
+# EWM starts from the tty1 login and loses the DRM-master race against late GPU
+# bring-up, so the driver must be force-loaded in the initrd. Verified on AMD.
+# The intel value applies the same reasoning to i915 and is not verified.
 { config, lib, ... }:
 
 let
@@ -34,41 +13,23 @@ in
     default = null;
     example = "amd";
     description = ''
-      Graphics driver to force-load in the initrd, so a compositor started
-      from tty1 does not lose the DRM-master race. null contributes nothing,
-      which is correct for a headless or virtualised host.
+      Graphics driver to force-load in the initrd. Use null for a headless or
+      virtual host.
     '';
   };
 
   config = lib.mkIf (cfg.gpu != null) {
     boot.initrd.kernelModules = [ moduleFor.${cfg.gpu} ];
 
-    # gpu.nix and firmware.nix are COUPLED, and nothing else says so.
-    #
-    # Forcing amdgpu (or i915) into the initrd only helps if the driver's
-    # firmware blobs are in the initrd with it, and the thing that puts them
-    # there is `hardware.firmware`, which
-    # hardware.enableRedistributableFirmware populates. firmware.nix's comment
-    # explicitly invites a host to set that option false — a host that takes
-    # the invitation while keeping a gpu value gets the exact black screen this
-    # module exists to prevent.
-    #
-    # It has to be an assertion because the build will not complain otherwise:
-    # boot.initrd.allowMissingModules defaults to TRUE, so a driver whose
-    # firmware is absent is a line in a build log, not an error. The machine
-    # builds, boots, probes, fails, and shows nothing.
+    # boot.initrd.allowMissingModules defaults to true, so a driver without
+    # its firmware builds, then boots to a black screen.
     assertions = [{
       assertion = config.hardware.enableRedistributableFirmware;
       message = ''
-        emanix.hardware.gpu is set to "${cfg.gpu}", which forces
-        ${moduleFor.${cfg.gpu}} into the initrd, but
-        hardware.enableRedistributableFirmware is false — so the driver's
-        firmware blobs are not there and the probe will fail to a black
-        screen (boot.initrd.allowMissingModules hides this at build time).
-
-        Either leave hardware.enableRedistributableFirmware at emanix's
-        default of true (see modules/firmware.nix), or set
-        emanix.hardware.gpu = null if this host has no display to bring up.
+        emanix.hardware.gpu = "${cfg.gpu}" forces ${moduleFor.${cfg.gpu}} into
+        the initrd, and that driver needs its firmware. Set
+        hardware.enableRedistributableFirmware = true, or set
+        emanix.hardware.gpu = null.
       '';
     }];
   };

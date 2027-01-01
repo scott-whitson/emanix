@@ -1,39 +1,41 @@
 # An emanix host
 
-The machine-specific parts of this repo are `host.nix` and the `username` set
-in `flake.nix`. Everything else reads from those.
+`host.nix` and the `username` in `flake.nix` hold the facts about this machine.
+All other files read from them.
 
-If `fresh-emanix-install` generated this repo for you, both are already set —
-skip straight to the rebuild command below. If you started from
-`nix flake init -t github:scott-whitson/emanix`, set `username` in
-`flake.nix` yourself before rebuilding.
+## Set up
 
-One difference between the two, and it is the point of the first: a repo
-`fresh-emanix-install` generated carries `emanix-distro/`, the distribution
-itself, and its `emanix` input is `path:./emanix-distro` rather than the
-github URL. That is what makes this machine rebuild from the image it was
-installed with, offline, and it is why `nix flake update` will never move
-`emanix` on its own. To track upstream instead, change that input back to
-`github:scott-whitson/emanix` and run `nix flake lock --update-input emanix`.
-A repo from `nix flake init` has no `emanix-distro/` and already tracks
-upstream.
+If `fresh-emanix-install` made this repository, both are set. Go to step 3.
 
-`host.nix` has two fields worth a second look:
+1. Set `username` in `flake.nix`.
+2. Edit `host.nix`:
+   - `gpu`: `"amd"`, `"intel"` or `null`. This loads the graphics driver in the
+     initrd. A graphical machine with the wrong value boots to a black screen.
+   - `hardwareModule`: optional. The name of a
+     [nixos-hardware](https://github.com/NixOS/nixos-hardware) module for your
+     machine, such as `"lenovo-thinkpad-t14-amd-gen5"`. Keep `null` if you do
+     not know it.
+3. Generate the hardware module:
 
-- `gpu` — `"amd"`, `"intel"` or `null`. Forces the graphics driver to load in
-  the initrd, so a compositor starting from tty1 does not come up before the
-  GPU does. A graphical machine with this wrong boots to a black screen.
-- `hardwareModule` — optional. The name of a
-  [nixos-hardware](https://github.com/NixOS/nixos-hardware) module for your
-  exact machine, such as `"lenovo-thinkpad-t14-amd-gen5"`. emanix does not
-  guess this for you; leave it `null` if you do not know yours.
+       sudo nixos-generate-config --show-hardware-config > hardware-configuration.nix
 
-Before the first rebuild, generate a hardware module:
+4. Rebuild:
 
-    sudo nixos-generate-config --show-hardware-config > hardware-configuration.nix
+       sudo nixos-rebuild switch --flake .#$(nix eval --raw -f host.nix hostName)
 
-Then rebuild:
+## Update emanix
 
-    sudo nixos-rebuild switch --flake .#$(nix eval --raw -f host.nix hostName)
+A repository from `fresh-emanix-install` contains `emanix-distro/`, a copy of
+the distribution, and its `emanix` input is `path:./emanix-distro`. The machine
+rebuilds offline from that copy, and `nix flake update` does not change it.
+
+To follow upstream, set the `emanix` input to `github:scott-whitson/emanix`,
+then run `nix flake update emanix`.
+
+A repository from `nix flake init -t github:scott-whitson/emanix` already
+follows upstream.
+
+`nixpkgs` and `disko` follow the revisions that emanix pins, so
+`nix flake update emanix` is the command that updates them.
 
 Documentation: https://emanix.net

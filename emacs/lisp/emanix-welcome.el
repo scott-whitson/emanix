@@ -1,53 +1,27 @@
 ;;; emanix-welcome.el --- First-run orientation buffer -*- lexical-binding: t; -*-
 
-;;; Commentary:
-;; Shown once after an install.  Orientation, not documentation: the manual
-;; lives at emanix.net and this buffer points there.
-;;
-;; Written under fallback.el's rule -- no package requires, no network -- because
-;; it runs at startup and must never be the thing that breaks a first boot.
-;;
-;; Two facts are computed at RUNTIME, never baked in: whether this machine has
-;; a config repo (false at first boot on a fresh install, true after
-;; emanix-init) and where it is.  A hardcoded ~/dotfiles here would be the
-;; emanix-elisa.el defect again -- shipped elisp naming a path that exists on
-;; no machine.
+;; Shown once after an install; the manual is at emanix.net. It runs at
+;; startup, so it requires no package.
 
-;;; Code:
-
-(defgroup emanix-welcome nil
-  "First-run orientation buffer."
-  :group 'tools)
+(require 'xdg)
 
 (defcustom emanix-welcome-repo-candidates
   (list (getenv "EMANIX_DOTFILES")
         (expand-file-name "flake" (or (getenv "HOME") "~"))
         "/etc/nixos")
   "Directories to search, in order, for this machine's config repo.
-The first one holding both a `flake.nix' and a `.git' wins -- \"config repo\"
-means what \"repo\" means.  /etc/nixos is in this list unconditionally because
-`emanix-init's whole job is to turn it into a git repo elsewhere; while it is
-still un-git-inited (always true on a fresh interactive install, which always
-populates /etc/nixos/flake.nix) it correctly reads as not-yours-yet, and a
-hand-`git init'ed /etc/nixos is still detected.  Nil entries are ignored, so
-an unset environment variable costs nothing."
-  :type '(repeat (choice string (const nil))))
+Nil entries are ignored."
+  :type '(repeat (choice string (const nil)))
+  :group 'emanix)
 
 (defun emanix-welcome--dismissed-file ()
   "Return the path of the dismissal marker."
-  (let* ((xdg (getenv "XDG_STATE_HOME"))
-         (base (if (and xdg (not (string-empty-p xdg)))
-                   xdg
-                 (expand-file-name ".local/state" (or (getenv "HOME") "~")))))
-    (expand-file-name "emanix/welcome-dismissed" base)))
+  (expand-file-name "emanix/welcome-dismissed" (xdg-state-home)))
 
 (defun emanix-welcome--config-repo (&optional candidates)
   "Return the first directory in CANDIDATES that is a config repo, or nil.
-A candidate counts only when it holds BOTH a `flake.nix' and a `.git' --
-requiring only `flake.nix' let /etc/nixos (which an interactive install
-always populates with one) read as a config repo before `emanix-init' ever
-ran, hiding the buffer's own \"create a config repo\" hint on exactly the
-machines it exists for.  CANDIDATES defaults to
+A config repo holds both a `flake.nix' and a `.git': an installer writes
+/etc/nixos/flake.nix before the user owns a repo.  CANDIDATES defaults to
 `emanix-welcome-repo-candidates'."
   (seq-find (lambda (dir)
               (and dir
@@ -87,11 +61,7 @@ machines it exists for.  CANDIDATES defaults to
 (declare-function emanix/terminal-backend "emanix-terminal")
 
 (defun emanix-welcome--terminal-name ()
-  "Name what `C-c t' opens on this build: ghostel, eat or ansi-term.
-Asked of lisp/emanix-terminal.el, which is what the key runs, so the buffer
-cannot advertise a terminal this Emacs does not have.  That file is not
-required here -- this one requires nothing -- so without it the row says
-only \"terminal\"."
+  "Name what `C-c t' opens on this build: ghostel, eat or ansi-term."
   (if (fboundp 'emanix/terminal-backend)
       (symbol-name (emanix/terminal-backend))
     "terminal"))
@@ -105,9 +75,7 @@ only \"terminal\"."
     (with-current-buffer buf
       (let ((inhibit-read-only t))
         (erase-buffer)
-        ;; The super keys are the compositor's, so they are shown only where
-        ;; Emacs is the compositor. `ewm' is required by --eval after init,
-        ;; which is before `emacs-startup-hook' renders this buffer.
+        ;; The super keys exist only where Emacs is the compositor.
         (if (featurep 'ewm)
             (progn
               (insert "Emanix — Emacs is the desktop.\n\n")
@@ -143,17 +111,9 @@ only \"terminal\"."
     (emanix-welcome)))
 
 
-;;; --- Guides -----------------------------------------------------------------
+;;;; Guides
 
-;; Where to learn, in one place, so the answer is never "search the web and
-;; hope". Every info entry here was verified present in this Emacs build before
-;; being listed (2026-09-05): emacs, eintr, elisp, org, efaq, cl and transient
-;; all resolve. `magit' is deliberately absent — its manual is NOT installed,
-;; and a dead node in a guide is worse than an omission.
-;;
-;; Buttons rather than a keymap of letters: `insert-text-button' is built in,
-;; needs no package, and gives RET and mouse for free without inventing a
-;; binding that could collide with something the operator already uses.
+;; List only info manuals this Emacs build installs; magit's is not.
 
 (defconst emanix-guides--entries
   '(("Emacs manual"         info "(emacs)"
@@ -188,11 +148,7 @@ KIND is `info' for a manual in this Emacs, or `url' for the browser.")
   (pcase-let ((`(,_label ,kind ,target ,_blurb) entry))
     (pcase kind
       ('info (info target))
-      ('url  (browse-url target))
-      (_     (message "emanix: unknown guide kind %s" kind)))))
-
-(define-derived-mode emanix-guides-mode special-mode "Emanix-Guides"
-  "Major mode for the emanix guide index.")
+      ('url  (browse-url target)))))
 
 ;;;###autoload
 (defun emanix-guides ()
@@ -214,7 +170,7 @@ KIND is `info' for a manual in this Emacs, or `url' for the browser.")
              'help-echo (format "Open %s" label))
             (insert (format " %s%s\n" (if (eq kind 'url) "↗ " "  ") blurb))))
         (insert "\n  C-h i reaches the info directory from anywhere.\n"))
-      (emanix-guides-mode)
+      (special-mode)
       (goto-char (point-min)))
     (pop-to-buffer buf)))
 

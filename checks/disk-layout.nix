@@ -1,41 +1,21 @@
-# The disk layout, checked on every `nix flake check` rather than whenever
-# someone remembers to run tests/disk-layout.sh.
+# The disk layout lib/disk.nix generates. disko destroys before it formats, so
+# a wrong layout is found only after the data is gone.
 #
-# That script was the layout's ONLY regression guard, and nothing invoked it.
-# For a generator whose output partitions a disk -- destroy before format, so a
-# mistake is discovered with the data already gone -- "a human remembers to run
-# it" is not a guard.
-#
-# Same shape as the palette-contrast check: the data is serialized at EVAL time
-# with builtins.toJSON and the assertions run inside the derivation. There is
-# no nested nix in a build sandbox, so `nix eval` (which the shell script uses)
-# is not available here; toJSON is how the evaluated layout crosses into the
-# build.
-#
-# Two assertions per case, and they guard different failures:
-#
-#   1. diff against the COMMITTED fixture. Catches the generator drifting.
-#   2. tests/disk-layout-literals.py over both sides. Catches the fixture being
-#      re-baselined from a broken generator -- the fixtures are produced by the
-#      code under test, so a diff alone is circular, and the byte counts that
-#      were the previous answer are blind to length-preserving edits
-#      (EF00 -> 8300, fmask=0077 -> fmask=0000, "/nix" -> "/var").
-#
-# EVALUATED AND BUILT, unlike the role checks: this derivation is a python
-# script over two small JSON files. It realizes nothing but python3.
+# Each layout is diffed against its committed fixture, and
+# tests/disk-layout-literals.py asserts the values that matter by name: the
+# fixtures come from the generator, so a diff alone cannot catch a fixture
+# regenerated from a broken one.
 { pkgs, ... }:
 let
+  inherit (pkgs) lib;
   mkDisk = import ../lib/disk.nix;
 
-  # mkDisk returns a NixOS module (a function ignoring its argument); applying
-  # it to {} is what the module system would do.
+  # mkDisk returns a NixOS module; apply it as the module system would.
   devicesFor = args: ((mkDisk args) { }).disko.devices;
 
   json = name: args: pkgs.writeText "emanix-disk-${name}.json"
     (builtins.toJSON (devicesFor args));
 
-  # The same two layouts tests/disk-layout.sh pins, and for the same reason:
-  # they were proven byte-identical to two hand-written disko files.
   workstation = json "workstation" {
     device = "/dev/nvme0n1";
     luks = true;
@@ -47,37 +27,38 @@ let
     luks = false;
     filesystem = "btrfs";
     swapSize = "16G";
-    extraSubvolumes."@srv-data" = {
-      mountpoint = "/home/srv-data";
-      mountOptions = [ "compress=zstd" ];
-    };
   };
+  ext4 = json "ext4" { device = "/dev/vda"; filesystem = "ext4"; };
 
-  # extraSubvolumes retuning an EXISTING key. `//` would replace the whole "@"
-  # attrset and drop `mountpoint = "/"`, which disko discovers only after it
-  # has destroyed and formatted the disk. No fixture -- the literals script is
-  # the assertion, and it requires @ -> "/".
-  collision = json "collision" {
-    device = "/dev/nvme0n1";
-    luks = false;
-    filesystem = "btrfs";
-    swapSize = "0";
-    extraSubvolumes."@" = { mountOptions = [ "compress=zstd" "noatime" ]; };
-  };
+  # mkDisk must reject these at evaluation, and accept the controls.
+  evaluates = args: (builtins.tryEval (devicesFor ({ device = "/dev/vda"; } // args))).success;
+  wronglyAccepted = lib.filter evaluates [
+    { swapSize = "0G"; }
+    { swapSize = "0M"; }
+    { filesystem = "brtfs"; }
+    { filesystem = "BTRFS"; }
+  ];
+  wronglyRejected = lib.filter (a: !(evaluates a)) [
+    { swapSize = "0"; }
+    { swapSize = "8G"; }
+    { swapSize = "512M"; }
+    { filesystem = "ext4"; }
+  ];
 in
+assert lib.assertMsg (wronglyAccepted == [ ])
+  "mkDisk accepted arguments it must reject: ${builtins.toJSON wronglyAccepted}";
+assert lib.assertMsg (wronglyRejected == [ ])
+  "mkDisk rejected valid arguments: ${builtins.toJSON wronglyRejected}";
 pkgs.runCommand "emanix-disk-layout" { } ''
   py=${pkgs.python3}/bin/python3
   lit=${../tests/disk-layout-literals.py}
   fail=0
 
-  # The fixtures are `nix eval --json | python3 -m json.tool --sort-keys`
-  # output; normalize builtins.toJSON the same way before diffing, or every
-  # comparison fails on key order and whitespace rather than on content.
+  # The fixtures are in `python3 -m json.tool --sort-keys` form.
   norm() { "$py" -m json.tool --sort-keys < "$1" > "$2"; }
 
   norm ${workstation} workstation.json
   norm ${server} server.json
-  norm ${collision} collision.json
 
   for c in workstation server; do
     if diff -u ${../tests/fixtures}/disk-$c.json $c.json; then
@@ -86,11 +67,10 @@ pkgs.runCommand "emanix-disk-layout" { } ''
       echo "FAIL fixture $c: lib/disk.nix no longer produces the committed layout" >&2
       fail=1
     fi
-    "$py" "$lit" "fixture-$c" ${../tests/fixtures}/disk-$c.json || fail=1
-    "$py" "$lit" "generated-$c" $c.json || fail=1
+    "$py" "$lit" "$c" $c.json || fail=1
   done
-
-  "$py" "$lit" collision collision.json || fail=1
+  "$py" "$lit" ext4 ${ext4} || fail=1
+  grep -q '"format":"ext4"' ${ext4} || { echo "FAIL ext4: the root is not ext4" >&2; fail=1; }
 
   [ "$fail" -eq 0 ] || { echo "emanix-disk-layout: failed" >&2; exit 1; }
   echo ok > $out

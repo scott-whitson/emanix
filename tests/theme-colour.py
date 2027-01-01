@@ -1,89 +1,47 @@
 #!/usr/bin/env python3
-"""
-theme-colour.py — grade every emanix palette on the properties the theming
-contract depends on.
+"""Grade every emanix palette (lib/palettes.json) on what the theme generators
+in lib/themes.nix depend on. Reads the palettes as JSON on stdin; the
+`palette-colour` flake check runs it.
 
-Usage:
   nix eval --json --impure --expr \
     '(import ./lib/themes.nix { pkgs = import <nixpkgs> {}; }).palettes' \
     | python3 tests/theme-colour.py
 
-Reads palettes as JSON on stdin, the same way tests/contrast-check.py does,
-and is run from `nix flake check` (the `palette-colour` check in flake.nix).
-
-WHY THIS EXISTS. lib/au.nix maps au-themes' 18 palettes onto emanix's 26
-slot names. Three ways that mapping can silently produce a broken theme, none
-of which a build failure catches:
-
-  * two slots resolve to the same colour, so a cursor vanishes into its own
-    text or two ANSI colours become one;
-  * the neutral ramp stops being monotonic, so a "dimmer" text slot renders
-    brighter than the one above it;
-  * the whole palette drifts out of a readable contrast band while every
-    individual slot still looks plausible.
-
-The first two are asserted structurally. The third is measured with APCA
-(the perceptually-uniform contrast metric au-themes itself calibrates
-against) and CIEDE2000 (the colour-difference formula its separation gates
-use), so emanix is graded by the same standards as upstream rather than by
-WCAG 2.1 alone.
-
-Gates are split in two, because the palettes are not:
-  - STRUCTURAL gates (slot count, monotonic ramps, cursor legibility) apply
-    to every palette. They encode what emanix's generators need.
-  - PERCEPTUAL gates (APCA band, accent separation) apply to au-* palettes.
-    Catppuccin is deliberately excluded and is knowingly below some of these
-    — see tests/contrast-check.py, which skips it for the same reason.
+Every palette: all 26 slots, all distinct, ordered ramps, a legible cursor.
+au-* palettes: APCA body-text contrast inside a wide window.
+high-contrast-* palettes: every accent at WCAG AAA against the base.
 """
 
 import json
 import math
+import re
 import sys
 
-# ── the contract lib/themes.nix's generators depend on ──────────────────
 ANSI_ACCENTS = ["red", "green", "yellow", "blue", "pink", "teal"]
 TEXT_RAMP = ["text", "subtext1", "subtext0", "overlay2", "overlay1", "overlay0"]
-SURFACE_RAMP = ["base", "mantle", "crust", "surface0", "surface1", "surface2"]
-ALL_SLOTS = [
+ACCENTS = [
     "rosewater", "flamingo", "pink", "mauve", "red", "maroon", "peach",
     "yellow", "green", "teal", "sky", "sapphire", "blue", "lavender",
-    "text", "subtext1", "subtext0", "overlay2", "overlay1", "overlay0",
+]
+ALL_SLOTS = ACCENTS + TEXT_RAMP + [
     "surface2", "surface1", "surface0", "base", "mantle", "crust",
 ]
+# The slots a high-contrast palette must hold at AAA against its base.
+AAA_SLOTS = ACCENTS + ["text", "subtext1", "subtext0", "overlay0"]
+AAA = 7.0
 
-# ── gates ───────────────────────────────────────────────────────────────
-# au's pairwise gate, from `test-determinism-1to1.el` ("Pairwise Separation
-# Check (CIEDE2000 dE00 >= 8.0)"). The 10.0 quoted in au's cross-family
-# module is an informational value, not a gate — two themes that pass au's
-# own suite sit at 8.6 and 9.1 against it.
-MIN_ACCENT_DE00 = 8.0
-# 8.0 is the same threshold, for the same reason: it is where an accent stops
-# being tellable from what it is drawn on. A cursor is read at speed against
-# moving text, so it needs at least what a syntax pair needs, and there is no
-# source for a stricter number.
-MIN_CURSOR_DE00 = 8.0
+# au-themes' pairwise separation gate (CIEDE2000, test-determinism-1to1.el).
+# The cursor is held to the same distance from the colours it is drawn on.
+MIN_DE00 = 8.0
 
-# A floor and ceiling wide enough to catch the mapping picking a role that
-# is near-invisible on the canvas, and nowhere near tight enough to
-# re-litigate au's calibration. au holds dark body text to APCA Lc 46..62
-# and light to 58..85; perseida-night sits at 33.2 under au's own numbers
-# (its canvas is the darkest in the collection and au drops the floor to 37
-# for an optically black one). Reproducing that band faithfully would mean
-# porting au's reflected-ambient panel model to grade a palette au already
-# grades, so this reports au's band and gates on the wide window instead.
-APCA_SANITY_MIN = 30.0
-APCA_SANITY_MAX = 95.0
+# Wide enough to catch only a text role that is near-invisible on the canvas.
+# au-themes calibrates the real body-text band.
+APCA_MIN, APCA_MAX = 30.0, 95.0
 
-# au's families released before the all-pairs separation gate and still
-# exempt from it, transcribed from `au-test-strict-families` in au-themes'
-# tests/test-palette-extractor.el. Parchment is "almost monochrome ...
-# italics and brightness instead of colour" by design, so its syntax colours
-# sit close together on purpose. Duplicated here rather than derived, so
-# that if au retunes Parchment this line is the one thing to delete.
+# au-themes exempts Parchment from the separation gate: it is monochrome by design.
 SEPARATION_EXEMPT_FAMILIES = {"parchment"}
 
 
-# ── colour maths ────────────────────────────────────────────────────────
 def rgb(hex_str):
     h = hex_str.lstrip("#")
     return [int(h[i : i + 2], 16) / 255.0 for i in (0, 2, 4)]
@@ -106,32 +64,19 @@ def wcag_ratio(a, b):
 
 
 def lightness(hex_str):
-    """HSL lightness. Mirrors lib/au.nix, which orders the neutral ramp by
-    the same quantity, so a palette this script calls monotonic is one the
-    mapper also ordered monotonically."""
+    """HSL lightness, the quantity the ramps are ordered by."""
     r, g, b = rgb(hex_str)
     return (max(r, g, b) + min(r, g, b)) / 2.0 * 100.0
 
 
 def screen_y(hex_str):
-    """APCA estimated screen luminance Ys (apca-w3 `sRGBtoY`).
-
-    A pure 2.4 power with NO IEC 61966-2-1 linear toe. Getting this wrong
-    is the usual reason a ported APCA disagrees with the reference by a few
-    Lc, so it is called out here and in au-themes' own copy.
-    """
+    """APCA screen luminance (apca-w3 `sRGBtoY`): a pure 2.4 power, no linear toe."""
     r, g, b = rgb(hex_str)
     return 0.2126729 * r**2.4 + 0.7151522 * g**2.4 + 0.0721750 * b**2.4
 
 
 def apca(text_hex, bg_hex):
-    """APCA 0.0.98G-4g Lc. Signed: negative means light-on-dark.
-
-    Constants and control flow follow apca-w3 0.1.9 as au-themes transcribes
-    it in tests/test-palette-extractor.el (`rf-apca-from-luminance`). Note
-    the two offsets are 0.1 gates that then subtract 0.027, NOT 0.027 gates;
-    the near-zero branch differs and that is easy to get wrong.
-    """
+    """APCA 0.0.98G-4g Lc, after apca-w3 0.1.9. Negative means light on dark."""
     blk_thrs, blk_clmp = 0.022, 1.414
     txt_y, bg_y = screen_y(text_hex), screen_y(bg_hex)
     if min(txt_y, bg_y) < 0.0 or max(txt_y, bg_y) > 1.1:
@@ -145,26 +90,6 @@ def apca(text_hex, bg_hex):
         return 0.0 if sapc < 0.1 else (sapc - 0.027) * 100.0
     sapc = (bg_c**0.65 - txt_c**0.62) * 1.14
     return 0.0 if sapc > -0.1 else (sapc + 0.027) * 100.0
-
-
-def body_text_lc_band(variant, bg_hex):
-    """au's body-text APCA band for a canvas, from `rf-base-text-lc-band`.
-
-    au calibrates dark-mode body text to a moderate 46..62 to limit edge
-    irradiation, deliberately below APCA Bronze (75 body / 60 content).
-    Light canvases need 58, or 48 on a subdued one, and are capped at 85.
-
-    One simplification: au drops the dark floor to 37 on an "optically
-    black" canvas, detected through its reflected-ambient panel model
-    (Oklab chroma plus a fraction of the display's physical floor). This
-    uses APCA's own soft-black clamp threshold instead, which is the part
-    of that model this gate actually needs.
-    """
-    if variant == "light":
-        return (48.0 if luminance(bg_hex) < 0.420 else 58.0, 85.0)
-    if screen_y(bg_hex) < 0.022:
-        return (37.0, 62.0)
-    return (46.0, 62.0)
 
 
 def _rgb_to_xyz(h):
@@ -247,24 +172,20 @@ def ciede2000(h1, h2):
         + rt * (dcp / sc) * (dHp / sh)
     )
 
-
-# ── checks ──────────────────────────────────────────────────────────────
-def check_structure(name, palette, fail):
-    colors = palette.get("colors", {})
+def check_structure(name, colors, fail):
+    """True when every slot is present, so the other checks can index freely."""
     missing = [s for s in ALL_SLOTS if s not in colors]
     extra = [s for s in colors if s not in ALL_SLOTS]
     if missing:
         fail(f"{name}: missing slots {missing}")
     if extra:
         fail(f"{name}: unexpected slots {extra}")
+    bad = False
     for slot, value in colors.items():
-        if not (isinstance(value, str) and len(value) == 7 and value[0] == "#"):
+        if not (isinstance(value, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", value)):
             fail(f"{name}.{slot}: not a #rrggbb colour: {value!r}")
-            continue
-        try:
-            int(value[1:], 16)
-        except ValueError:
-            fail(f"{name}.{slot}: not hexadecimal: {value!r}")
+            bad = True
+    return not (missing or bad)
 
 
 def family(theme_name):
@@ -274,28 +195,23 @@ def family(theme_name):
 
 
 def check_separation(name, colors, fail):
-    """The six ANSI accents must stay apart from each other, and the cursor
-    from the colours it is drawn on top of.
-
-    The accent half is skipped for families au exempts; the cursor half is
-    not, because a cursor drawn in its own text colour is a bug in any
-    palette, monochrome or not.
-    """
+    """The six ANSI accents stay apart, and the cursor stays apart from the
+    text and the base. The exemption covers the accents only."""
     if family(name) not in SEPARATION_EXEMPT_FAMILIES:
         for i, a in enumerate(ANSI_ACCENTS):
             for b in ANSI_ACCENTS[i + 1 :]:
                 d = ciede2000(colors[a], colors[b])
-                if d < MIN_ACCENT_DE00:
+                if d < MIN_DE00:
                     fail(
                         f"{name}: ANSI {a}/{b} only {d:.1f} dE00 apart "
-                        f"({colors[a]} vs {colors[b]}); need {MIN_ACCENT_DE00}"
+                        f"({colors[a]} vs {colors[b]}); need {MIN_DE00}"
                     )
     for other in ("text", "base"):
         d = ciede2000(colors["rosewater"], colors[other])
-        if d < MIN_CURSOR_DE00:
+        if d < MIN_DE00:
             fail(
                 f"{name}: cursor (rosewater) only {d:.1f} dE00 from {other} "
-                f"({colors['rosewater']} vs {colors[other]}); need {MIN_CURSOR_DE00}"
+                f"({colors['rosewater']} vs {colors[other]}); need {MIN_DE00}"
             )
 
 
@@ -319,13 +235,8 @@ def check_monotonic(name, palette, colors, fail):
         if variant == "light" and v1 > v2 + 1e-9:
             fail(f"{name}: text ramp not monotonic: {s1} L{v1:.1f} > {s2} L{v2:.1f}")
 
-    # Surfaces are two ladders, not one ramp, and neither is checked for
-    # direction. Catppuccin and the high-contrast palettes put mantle and
-    # crust BELOW the canvas (recessed chrome) and surface0..2 ABOVE it;
-    # the au-mapped ones put both above, because au's bg-dim/bg-alt sit on
-    # that side. Both conventions are valid and `ansiSlots` only needs the
-    # steps ordered, so a single six-slot ramp would fail half the palettes
-    # for no reason.
+    # Two ladders with no required direction: some palettes put mantle and
+    # crust below the base, others above it.
     for ladder in (["base", "mantle", "crust"], ["surface0", "surface1", "surface2"]):
         lv = [lightness(colors[s]) for s in ladder]
         if not _monotonic(lv):
@@ -334,7 +245,7 @@ def check_monotonic(name, palette, colors, fail):
                 + " ".join(f"L{v:.1f}" for v in lv)
             )
 
-    # text must actually stand off the canvas
+    # text must stand off the canvas
     if wcag_ratio(colors["text"], colors["base"]) < 4.5:
         fail(
             f"{name}: text/base only "
@@ -342,32 +253,8 @@ def check_monotonic(name, palette, colors, fail):
         )
 
 
-def ansi_slots(variant):
-    """The slot indices a terminal actually reads, in order.
-
-    A transcription of `ansiSlots` in lib/themes.nix. It is NOT the same set
-    as ANSI_ACCENTS: the greys at indices 0, 7, 8 and 15 come from
-    surface1/surface2 and subtext0/subtext1, so an accent that collides with
-    a text slot corrupts the ANSI table even though the six accents are
-    mutually distinct. That is exactly how `green` == `subtext0` survived
-    the first version of this check.
-    """
-    accents = ANSI_ACCENTS
-    if variant == "light":
-        return ["subtext1", *accents, "surface2", "subtext0", *accents, "surface1"]
-    return ["surface1", *accents, "subtext0", "surface2", *accents, "subtext1"]
-
-
-def check_distinct(name, palette, colors, fail):
-    """No two of the 26 slots may hold the same colour, and the ANSI table
-    in particular must be 16 distinct entries.
-
-    Distinctness across the WHOLE palette, not per group. au aliases roles
-    freely, so a mapping that looks right group by group can still have an
-    accent land on a text slot — and the first version of this script, which
-    only compared surfaces with surfaces and accents with accents, reported
-    "all gates pass" while every au palette shipped a duplicated slot.
-    """
+def check_distinct(name, colors, fail):
+    """No two slots hold the same colour, so the ANSI table is distinct too."""
     groups = {}
     for slot, value in colors.items():
         groups.setdefault(value, []).append(slot)
@@ -375,54 +262,38 @@ def check_distinct(name, palette, colors, fail):
         if len(slots) > 1:
             fail(f"{name}: slots share a colour: {', '.join(sorted(slots))} = {value}")
 
-    # Deduplicated first: `ansiSlots` repeats the six accents at indices 1-6
-    # and 9-14 on purpose (there are no brighter variants), so a naive scan
-    # of the 16 entries reports six phantom collisions in every palette and
-    # hides the real one. What must be distinct is the ten DIFFERENT slots
-    # the table draws from.
-    distinct_slots = list(dict.fromkeys(ansi_slots(palette.get("variant"))))
-    groups = {}
-    for slot in distinct_slots:
-        groups.setdefault(colors[slot], []).append(slot)
-    for value, slots in sorted(groups.items()):
-        if len(slots) > 1:
-            fail(
-                f"{name}: ANSI slots {' and '.join(sorted(slots))} are the same "
-                f"colour {value}"
-            )
 
-
-def check_apca(name, variant, colors, fail, notes):
+def check_apca(name, colors, fail):
     lc = abs(apca(colors["text"], colors["base"]))
-    lo, hi = body_text_lc_band(variant, colors["base"])
-    notes.append(f"{name}: APCA text/base Lc {lc:5.1f}  (au band {lo:.0f}-{hi:.0f})")
-    if not (APCA_SANITY_MIN <= lc <= APCA_SANITY_MAX):
-        fail(
-            f"{name}: APCA text/base Lc {lc:.1f} outside the sane window "
-            f"{APCA_SANITY_MIN:.0f}-{APCA_SANITY_MAX:.0f} (au band {lo:.0f}-{hi:.0f})"
-        )
+    print(f"{name}: APCA text/base Lc {lc:5.1f}")
+    if not (APCA_MIN <= lc <= APCA_MAX):
+        fail(f"{name}: APCA text/base Lc {lc:.1f} outside {APCA_MIN:.0f}-{APCA_MAX:.0f}")
+
+
+def check_aaa(name, colors, fail):
+    for slot in AAA_SLOTS:
+        r = wcag_ratio(colors[slot], colors["base"])
+        if r < AAA:
+            fail(f"{name}.{slot}: {r:.2f}:1 against base, below WCAG AAA {AAA}:1")
 
 
 def main():
     palettes = json.load(sys.stdin)
-    failures, notes = [], []
-
-    def fail(msg):
-        failures.append(msg)
+    failures = []
+    fail = failures.append
 
     for name, palette in sorted(palettes.items()):
         colors = palette.get("colors", {})
-        check_structure(name, palette, fail)
-        if any(s not in colors for s in ALL_SLOTS):
-            continue  # structure already failed; the rest would be noise
-        check_distinct(name, palette, colors, fail)
+        if not check_structure(name, colors, fail):
+            continue
+        check_distinct(name, colors, fail)
         check_separation(name, colors, fail)
         check_monotonic(name, palette, colors, fail)
         if name.startswith("au-"):
-            check_apca(name, palette.get("variant"), colors, fail, notes)
+            check_apca(name, colors, fail)
+        if name.startswith("high-contrast-"):
+            check_aaa(name, colors, fail)
 
-    for n in notes:
-        print(n)
     print(f"\ngraded {len(palettes)} palettes")
     if failures:
         print(f"\n{len(failures)} FAILURES:", file=sys.stderr)

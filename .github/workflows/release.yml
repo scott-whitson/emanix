@@ -1,30 +1,8 @@
 name: Release installer ISO
 
-# A published installer image, so that installing Emanix does not begin with
-# building one. `nix run .#iso` stays the from-source path; this is the path for
-# someone who has never installed Nix.
-#
-# The distribution's ISO carries NO keys, and that is what makes it publishable
-# at all: a keys-carrying image IS somebody's identity, decrypts their secrets,
-# and must never leave their machine. The input that could once produce one is
-# gone, and checks/iso-no-keys.nix fails the build if it returns -- see
-# docs/decisions/keys-never-in-the-store.md.
-#
-# This job builds the image and nothing else. The checks that gate main live in
-# ci.yml, and duplicating them here would put eight Emacs builds on the release
-# path for no gain: the ISO closure is installation-cd-minimal plus disko,
-# exfatprogs, dosfstools, the install script and the staged flake source, so it
-# substitutes from cache.nixos.org instead of compiling.
-#
-# Manual dispatch, not a tag push, because a rolling distribution has no version
-# number to tag with. The tag is created HERE, at the commit the image was built
-# from, so the artifact and its source stay tied together.
-#
-# The ISO is attached to a RELEASE and never uploaded as an Actions artifact:
-# artifact storage is metered against the plan's allowance (500 MB on Free),
-# while release assets are unlimited in total and in bandwidth, up to 1000
-# assets and under 2 GiB per file. That last number is asserted below, before
-# anything is published.
+# Publishes the keyless installer image. Dispatched by hand, because a rolling
+# distribution has no version to tag. The job makes the tag at the commit it
+# built. The image is a release asset: Actions artifact storage is metered.
 
 on:
   workflow_dispatch:
@@ -48,22 +26,14 @@ jobs:
     name: Build and publish the keyless installer ISO
     runs-on: ubuntu-latest
     steps:
-      # Pinned to a commit, unlike ci.yml's tags. This job is the only one
-      # holding a token that can write to the repository, so a retargeted tag on
-      # another account's action would be a write primitive; the tag is in the
-      # comment for whoever updates the pin. persist-credentials is off because
-      # nothing here pushes with git -- the release goes through GH_TOKEN.
+      # Pinned to a commit: this job holds a token that can write to the
+      # repository. persist-credentials is off because nothing pushes with git.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
 
-      # A NixOS ISO needs more of / than a runner has to spare: ubuntu-latest
-      # ships about 14 GB free, with the Android SDK, the .NET runtime and the
-      # hosted toolcache holding most of it. Deleting them is the documented
-      # remedy, and this job builds no Android or .NET code. Nothing here comes
-      # from a third-party action: the whole remedy is four rm -rf's, and a
-      # release job holding a write token should widen its supply chain as
-      # little as possible.
+      # The runner has too little free space for an ISO build. No third-party
+      # action: this job holds a write token.
       - name: Free disk space
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
@@ -72,9 +42,7 @@ jobs:
 
       - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31
 
-      # A release published from a branch is a release nobody reviewed, and
-      # this job holds a token that can write releases. workflow_dispatch lets
-      # the operator pick any ref, so the ref is checked rather than assumed.
+      # workflow_dispatch accepts any ref, and a branch is not reviewed.
       - name: Refuse to publish from anywhere but main
         run: |
           if [ "$GITHUB_REF" != "refs/heads/main" ]; then
@@ -82,8 +50,6 @@ jobs:
             exit 1
           fi
 
-      # No --impure, and no keys to stage: the same command a stranger runs with
-      # `nix run .#iso`, which is the point of publishing it.
       - name: Build the ISO
         run: |
           iso_dir=$(nix build --no-link --print-out-paths .#installerIso)
@@ -92,23 +58,18 @@ jobs:
             echo "ERROR: no .iso under $iso_dir/iso." >&2
             exit 1
           fi
-          # nixpkgs names the file from the nixpkgs revision
-          # (nixos-minimal-26.05.<date>.<rev>-x86_64-linux.iso), which is not a
-          # name to hand anyone. The assets are named below instead.
           echo "built: $iso"
           echo "ISO=$iso" >> "$GITHUB_ENV"
           echo "ISO_DIR=$iso_dir" >> "$GITHUB_ENV"
 
       - name: Name the tag
-        # Through env, never interpolated into the script: an input spliced into
-        # a run: block is a shell injection, and this job can publish releases.
+        # Through env: an input interpolated into a run block is a shell injection.
         env:
           INPUT_TAG: ${{ inputs.tag }}
         run: |
           tag="$INPUT_TAG"
           [ -n "$tag" ] || tag="installer-$(date -u +%F)"
-          # The tag becomes a filename and an API path, so it is constrained to
-          # what those accept rather than trusted.
+          # The tag becomes a file name and an API path.
           case "$tag" in
             *[!A-Za-z0-9._-]*)
               echo "ERROR: '$tag' is not a usable tag; use letters, digits, dot, dash, underscore." >&2
@@ -118,9 +79,7 @@ jobs:
           echo "TAG=$tag" >> "$GITHUB_ENV"
           echo "releasing as $tag"
 
-      # Assert BEFORE publishing. Discovering a 2 GiB asset limit from a failed
-      # upload wastes the whole build, and a size that jumps is worth knowing
-      # about on its own: it means the closure grew.
+      # GitHub rejects a release asset of 2 GiB or more.
       - name: Assert the artifact
         run: |
           size=$(stat -c%s "$ISO")
@@ -131,43 +90,26 @@ jobs:
             exit 1
           fi
 
-      # Two names on purpose. The versioned one is the record; the stable one is
-      # what the manual can link to forever:
-      #   https://github.com/scott-whitson/emanix/releases/latest/download/emanix-installer.iso
-      # Duplicating ~1.5 GB per release costs nothing: release storage is not
-      # metered, only Actions artifact storage is.
+      # Two names: the versioned one is the record, and the stable one keeps
+      # the releases/latest/download/emanix-installer.iso URL constant.
       - name: Name the assets
         run: |
-          # The versioned name must not repeat the tag's own prefix: the default
-          # tag is already `installer-<date>`, so `emanix-installer-${TAG}.iso`
-          # reads `emanix-installer-installer-2026-10-29.iso`. It did, once.
           stem="${TAG#installer-}"
           echo "VERSIONED=emanix-installer-${stem}.iso" >> "$GITHUB_ENV"
           cp "$ISO" "emanix-installer-${stem}.iso"
           cp "$ISO" emanix-installer.iso
 
-          # SHA256SUMS must name a PUBLISHED asset, never the store path the
-          # image was built at: `sha256sum -c` is run by whoever downloaded it,
-          # and a /nix/store path is a file that is not on their disk. The
-          # first release shipped it wrong exactly that way (installer-2026-10-29
-          # recorded /nix/store/...-nixos-minimal-...iso/iso/...), so the line is
-          # written for the stable asset name and then verified against the copy
-          # about to be uploaded -- the check that would have caught it.
+          # SHA256SUMS names the published asset, because the person who
+          # downloads it runs `sha256sum -c`. A store path is not on their disk.
           digest=$(sha256sum "$ISO" | cut -d' ' -f1)
           printf '%s  %s\n' "$digest" emanix-installer.iso > SHA256SUMS
           sha256sum -c SHA256SUMS
           cat SHA256SUMS
           ls -l emanix-installer*.iso SHA256SUMS
 
+      # Before the publish step, so no image is released without an attestation.
+      # The checksum comes from this same job and says nothing about the source.
       - name: Attest the image
-        # Provenance without a long-lived key: this records, verifiably, which
-        # repository, workflow and commit produced this exact file. It closes a
-        # gap the checksum cannot: SHA256SUMS is produced by the same job that
-        # produces the image, so it detects a corrupted download and says nothing
-        # about authorship -- whoever can publish the release can publish a
-        # matching checksum. A stranger verifies with:
-        #   gh attestation verify emanix-installer.iso --repo scott-whitson/emanix
-        # Runs BEFORE publishing, so an unattested image is never released.
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-path: emanix-installer.iso
@@ -177,43 +119,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > notes.md <<'NOTES'
-          The Emanix installer image, built from the distribution alone.
-
-          It carries **no host keys**, and that is correct for this image: an
-          interactive install mints the host key on the target. A key-carrying
-          image is the fleet path, built by a consumer flake from its own repo,
-          and it must never be published here.
-
-          ```
-          boot the image, then:  sudo fresh-emanix-install
-          ```
-
-          With no host name the installer asks for the machine's name, user,
-          disk, encryption, filesystem, swap and graphics driver, then installs.
-          Expect the nixos-install step to compile Emacs on the target.
-
-          Verify the download before writing it to a stick:
-
-          ```
-          sha256sum -c SHA256SUMS
-          ```
-
-          That checksum detects a corrupted download; it cannot tell you who
-          built the image, because the same job produces both. The image also
-          carries a build provenance attestation, which records the repository,
-          workflow and commit it came from:
-
-          ```
-          gh attestation verify emanix-installer.iso --repo scott-whitson/emanix
-          ```
+          The Emanix installer image. It carries no host key: the installer
+          makes the host key on the target. To install and to verify the
+          download, see the
+          [README](https://github.com/scott-whitson/emanix#install-a-machine).
           NOTES
           {
-            echo
-            echo "Built from \`$GITHUB_SHA\` on $(date -u +%F)."
             echo
             echo "| | |"
             echo "| --- | --- |"
             echo "| commit | \`$GITHUB_SHA\` |"
+            echo "| built | $(date -u +%F) |"
             echo "| store path | \`$ISO_DIR\` |"
             echo "| size | $(( $(stat -c%s "$ISO") / 1048576 )) MiB |"
             echo
@@ -222,28 +138,11 @@ jobs:
             echo '```'
           } >> notes.md
 
-          # Re-running the same tag must update the assets rather than fail:
-          # a rebuild of the same commit should be able to replace a bad upload.
+          # A second run on the same tag replaces the assets and the notes.
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" --clobber \
               "$VERSIONED" emanix-installer.iso SHA256SUMS
-            # The notes are part of the release too, and they embed the checksum
-            # block: uploading assets alone would leave the old text -- including
-            # the store-path line this step exists to stop shipping -- sitting on
-            # the page under a corrected file.
             gh release edit "$TAG" --notes-file notes.md
-            # `--clobber` only replaces the same NAME, so an asset this workflow
-            # no longer publishes survives a rename and sits on the release
-            # looking current. Drop anything outside the set above.
-            for name in $(gh release view "$TAG" --json assets --jq '.assets[].name'); do
-              case " $VERSIONED emanix-installer.iso SHA256SUMS " in
-                *" $name "*) ;;
-                *)
-                  echo "removing stale asset $name"
-                  gh release delete-asset "$TAG" "$name" -y
-                  ;;
-              esac
-            done
           else
             gh release create "$TAG" --target "$GITHUB_SHA" \
               --title "Emanix installer $TAG" --notes-file notes.md \

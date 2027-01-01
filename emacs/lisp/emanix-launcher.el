@@ -1,9 +1,8 @@
 ;;; emanix-launcher.el --- XDG app launcher, EWM-s-d-style -*- lexical-binding: t; -*-
 
-;; The launcher half of EWM's s-d, portable to non-EWM machines.
-;; completing-read over XDG desktop entries, launch the pick. Under EWM the
-;; new window becomes a buffer as usual; under any other compositor it opens
-;; as its own Wayland window — the launch UX is identical either way.
+;; `completing-read' over XDG desktop entries: EWM's s-d on every machine.
+
+(require 'xdg)
 
 (defun emanix/launcher--entries ()
   "Alist of (NAME . EXEC) from XDG desktop files visible to this profile."
@@ -15,30 +14,23 @@
                        "/run/current-system/sw/share/applications"))
       (when (file-directory-p dir)
         (dolist (f (directory-files dir t "\\.desktop\\'"))
-          (with-temp-buffer
-            (insert-file-contents f)
-            (let* ((name (and (re-search-forward "^Name=\\(.+\\)$" nil t)
-                              (match-string 1)))
-                   (exec (progn (goto-char (point-min))
-                                (and (re-search-forward "^Exec=\\(.+\\)$" nil t)
-                                     (match-string 1))))
-                   (hidden (progn (goto-char (point-min))
-                                  (re-search-forward "^NoDisplay=true" nil t))))
-              (when (and name exec (not hidden) (not (assoc name entries)))
-                (push (cons name exec) entries)))))))
+          (when-let* ((entry (ignore-errors (xdg-desktop-read-file f)))
+                      (name (gethash "Name" entry))
+                      (exec (gethash "Exec" entry)))
+            (unless (or (equal "true" (gethash "NoDisplay" entry))
+                        (assoc name entries))
+              (push (cons name exec) entries))))))
     (nreverse entries)))
 
 (defun emanix/launch-app (name &optional entries)
-  "Launch the desktop application NAME (the s-d launcher, sans EWM).
-ENTRIES is the `emanix/launcher--entries' alist; the interactive call passes
-the one it already scanned for completion, so each launch reads the desktop
-files once."
+  "Launch the desktop application NAME.
+ENTRIES is the `emanix/launcher--entries' alist, scanned when nil."
   (interactive
    (let ((entries (emanix/launcher--entries)))
      (list (completing-read "Launch: " (mapcar #'car entries) nil t)
            entries)))
   (let* ((exec (cdr (assoc name (or entries (emanix/launcher--entries)))))
-         ;; Drop desktop-spec field codes (%u, %F, ...) — we pass no files.
+         ;; Drop desktop-spec field codes (%u, %F, ...), because no files are passed.
          (cmd (string-trim (replace-regexp-in-string "%[a-zA-Z]" "" exec))))
     (start-process-shell-command name nil cmd)))
 
