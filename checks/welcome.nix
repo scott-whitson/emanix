@@ -15,7 +15,7 @@ pkgs.runCommand "emanix-welcome-tests" { } ''
     exit 1
   fi
   export HOME=$(mktemp -d)
-  ${pkgs.emacs-unstable-nox}/bin/emacs -Q --batch \
+  ${pkgs.emacs31-nox}/bin/emacs -Q --batch \
     -L ${../emacs/lisp} \
     -l ert \
     -l ${../emacs/test/emanix-welcome-test.el} \

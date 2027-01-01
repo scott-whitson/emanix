@@ -6,7 +6,7 @@
 { pkgs, ... }:
 pkgs.runCommand "emanix-terminal-tests" { } ''
   export HOME=$(mktemp -d)
-  ${pkgs.emacs-unstable-nox}/bin/emacs -Q --batch \
+  ${pkgs.emacs31-nox}/bin/emacs -Q --batch \
     -L ${../emacs/lisp} \
     -l ert \
     -l ${../emacs/test/emanix-terminal-test.el} \

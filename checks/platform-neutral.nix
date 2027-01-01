@@ -24,7 +24,7 @@ let
   root = ./..;
 
   emacs = (import ../emacs/packages.nix { pkgs = emacsPkgs; }).mkEmacs {
-    base = emacsPkgs.emacs-unstable-nox;
+    base = emacsPkgs.emacs31-nox;
   };
   banned = [ "llm" "async" "plz" ];
   bannedPackages = lib.filter (p: lib.elem (p.pname or "") banned) emacs.explicitRequires;

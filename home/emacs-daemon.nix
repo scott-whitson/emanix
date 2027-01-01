@@ -21,7 +21,7 @@ let
   base =
     if config.emanix.emacs.neomacs.enable
     then import ../emacs/neomacs.nix { inherit pkgs neomacs; }
-    else pkgs.emacs-unstable-pgtk;
+    else pkgs.emacs31-pgtk;
 
   standaloneEmacs = emacsPkgs.mkEmacs {
     inherit base;

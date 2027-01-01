@@ -28,7 +28,7 @@ if missing != [ ] then
 else
   pkgs.runCommand "ewm-screenshot-tests" { } ''
     export HOME=$(mktemp -d)
-    ${pkgs.emacs-unstable-nox}/bin/emacs -Q --batch \
+    ${pkgs.emacs31-nox}/bin/emacs -Q --batch \
       -L ${../emacs/lisp} \
       -l ert \
       -l emanix-ewm-screenshot \

@@ -9,7 +9,7 @@
 # overlay-extended `emacsPkgs', defined in the checks `let'.
 { pkgs, ... }:
 let
-  emacsPackages = pkgs.emacsPackagesFor pkgs.emacs-unstable-nox;
+  emacsPackages = pkgs.emacsPackagesFor pkgs.emacs31-nox;
   emacsWithProseDeps =
     emacsPackages.emacsWithPackages
       (epkgs: [

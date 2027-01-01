@@ -5,11 +5,11 @@
     # The base channel is STABLE. Packages that outrun it are pulled one by one
     # from nixpkgs-unstable (see nixpkgsModule) rather than pinning the whole
     # system to unstable.
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixos-unstable";
     home-manager = {
-      # Match the base channel: Home Manager's release branch for stable 26.05.
-      url = "github:nix-community/home-manager/release-26.05";
+      # Match the base channel: Home Manager's release branch for stable 26.11.
+      url = "github:nix-community/home-manager/release-26.11";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     emacs-overlay = {
@@ -108,7 +108,7 @@
       # `pkgs' above is bare nixpkgs.legacyPackages: the emacs-overlay is
       # applied inside nixpkgsModule, which is a NixOS module and therefore
       # unreachable from `packages' and `checks'. The overlay is what supplies
-      # the Emacs the fleet actually runs -- `emacs-unstable-nox' (31.1) exists
+      # the Emacs the fleet actually runs -- `emacs31-nox' (31.1) exists
       # only once it is applied, while the channel's own emacs-nox is 30.2 -- so
       # anything that launches an Emacs or reads the emacs package set must take
       # this, not plain pkgs.
@@ -258,7 +258,7 @@
         emacs =
           (import ./emacs/packages.nix {
             pkgs = emacsPkgs;
-          }).mkEmacs { base = emacsPkgs.emacs-unstable-pgtk; };
+          }).mkEmacs { base = emacsPkgs.emacs31-pgtk; };
       };
 
       # The standalone ISO entry point (nix run .#iso). It wraps the script
