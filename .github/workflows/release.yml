@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: write # create the release, its tag and its assets
+  actions: read # look up the CI run for this commit
   id-token: write # OIDC, for the build provenance attestation
   attestations: write # record that attestation against this repository
 
@@ -22,10 +23,66 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  iso:
-    name: Build and publish the keyless installer ISO
+  # The iso job is skipped off main, and a skipped job leaves the run green.
+  not-main:
+    name: Refuse a ref other than main
+    if: github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
+      - run: |
+          echo "ERROR: dispatch this workflow from main, not $GITHUB_REF." >&2
+          exit 1
+
+  iso:
+    name: Build and publish the keyless installer ISO
+    # workflow_dispatch accepts any ref, and a branch is not reviewed.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      # CI cancels a run when a newer push arrives, so a commit on main can
+      # have no finished run. Only a push run builds the checks and installs.
+      - name: Require a successful CI run for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          passed=$(gh run list --workflow ci.yml --event push --commit "$GITHUB_SHA" \
+            --status success --json databaseId --jq length)
+          if [ "$passed" -eq 0 ]; then
+            echo "ERROR: no successful CI run for $GITHUB_SHA on main. Wait for the" >&2
+            echo "CI run of this commit to finish, or re-run it if it failed or was" >&2
+            echo "cancelled, and then dispatch this workflow again." >&2
+            exit 1
+          fi
+
+      - name: Name the tag
+        # Through env: an input interpolated into a run block is a shell injection.
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="$INPUT_TAG"
+          [ -n "$tag" ] || tag="installer-$(date -u +%F)"
+          # The tag becomes a file name and an API path.
+          case "$tag" in
+            *[!A-Za-z0-9._-]*)
+              echo "ERROR: '$tag' is not a usable tag; use letters, digits, dot, dash, underscore." >&2
+              exit 1
+              ;;
+          esac
+          # An existing tag stays on its old commit, and new assets under it
+          # would claim a commit they were not built from.
+          existing=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" \
+            --jq "map(select(.ref == \"refs/tags/$tag\")) | length")
+          if [ "$existing" -ne 0 ]; then
+            echo "ERROR: the tag $tag already exists. Dispatch again with another" >&2
+            echo "tag, or delete the release and the tag $tag first." >&2
+            exit 1
+          fi
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "releasing as $tag"
+
       # Pinned to a commit: this job holds a token that can write to the
       # repository. persist-credentials is off because nothing pushes with git.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -42,14 +99,6 @@ jobs:
 
       - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31
 
-      # workflow_dispatch accepts any ref, and a branch is not reviewed.
-      - name: Refuse to publish from anywhere but main
-        run: |
-          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
-            echo "ERROR: dispatch this workflow from main, not from $GITHUB_REF." >&2
-            exit 1
-          fi
-
       - name: Build the ISO
         run: |
           iso_dir=$(nix build --no-link --print-out-paths .#installerIso)
@@ -62,23 +111,6 @@ jobs:
           echo "ISO=$iso" >> "$GITHUB_ENV"
           echo "ISO_DIR=$iso_dir" >> "$GITHUB_ENV"
 
-      - name: Name the tag
-        # Through env: an input interpolated into a run block is a shell injection.
-        env:
-          INPUT_TAG: ${{ inputs.tag }}
-        run: |
-          tag="$INPUT_TAG"
-          [ -n "$tag" ] || tag="installer-$(date -u +%F)"
-          # The tag becomes a file name and an API path.
-          case "$tag" in
-            *[!A-Za-z0-9._-]*)
-              echo "ERROR: '$tag' is not a usable tag; use letters, digits, dot, dash, underscore." >&2
-              exit 1
-              ;;
-          esac
-          echo "TAG=$tag" >> "$GITHUB_ENV"
-          echo "releasing as $tag"
-
       # GitHub rejects a release asset of 2 GiB or more.
       - name: Assert the artifact
         run: |
@@ -90,13 +122,11 @@ jobs:
             exit 1
           fi
 
-      # Two names: the versioned one is the record, and the stable one keeps
-      # the releases/latest/download/emanix-installer.iso URL constant.
+      # One name for every release, so that the
+      # releases/latest/download/emanix-installer.iso URL is constant. The tag
+      # is the record of the version.
       - name: Name the assets
         run: |
-          stem="${TAG#installer-}"
-          echo "VERSIONED=emanix-installer-${stem}.iso" >> "$GITHUB_ENV"
-          cp "$ISO" "emanix-installer-${stem}.iso"
           cp "$ISO" emanix-installer.iso
 
           # SHA256SUMS names the published asset, because the person who
@@ -105,7 +135,7 @@ jobs:
           printf '%s  %s\n' "$digest" emanix-installer.iso > SHA256SUMS
           sha256sum -c SHA256SUMS
           cat SHA256SUMS
-          ls -l emanix-installer*.iso SHA256SUMS
+          ls -l emanix-installer.iso SHA256SUMS
 
       # Before the publish step, so no image is released without an attestation.
       # The checksum comes from this same job and says nothing about the source.
@@ -138,15 +168,8 @@ jobs:
             echo '```'
           } >> notes.md
 
-          # A second run on the same tag replaces the assets and the notes.
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" --clobber \
-              "$VERSIONED" emanix-installer.iso SHA256SUMS
-            gh release edit "$TAG" --notes-file notes.md
-          else
-            gh release create "$TAG" --target "$GITHUB_SHA" \
-              --title "Emanix installer $TAG" --notes-file notes.md \
-              "$VERSIONED" emanix-installer.iso SHA256SUMS
-          fi
+          gh release create "$TAG" --target "$GITHUB_SHA" \
+            --title "Emanix installer $TAG" --notes-file notes.md \
+            emanix-installer.iso SHA256SUMS
           gh release view "$TAG" --json url,assets \
             --template '{{.url}}{{"\n"}}{{range .assets}}{{.name}} {{.size}}{{"\n"}}{{end}}'

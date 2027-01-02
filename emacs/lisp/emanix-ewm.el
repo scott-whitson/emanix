@@ -49,8 +49,10 @@ A consumer adds its own pollers from personal.el with `add-to-list'.")
 
 (defun emanix/ewm--spawn-name (spawn-args)
   "Process name for a `start-process'/`make-process' SPAWN-ARGS list, or nil."
-  (cond ((plistp spawn-args) (plist-get spawn-args :name))
-        ((stringp (car spawn-args)) (car spawn-args))))
+  ;; `make-process' takes a plist and `start-process' takes the name first.
+  (if (keywordp (car spawn-args))
+      (plist-get spawn-args :name)
+    (car spawn-args)))
 
 (defun emanix/ewm--spawn-without-token-for-polls (orig &rest args)
   "Run ORIG, or spawn directly when ARGS name a process we poll ourselves."

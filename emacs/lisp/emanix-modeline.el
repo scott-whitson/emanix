@@ -138,8 +138,7 @@ Asynchronous because a wedged pipewire would otherwise stall the compositor."
 The repaint is unconditional: the slot list in the same bar has no other
 reliable refresh.  See `emanix/ewm-tab-bar-slots'."
   (setq emanix/modeline-status
-        (mapconcat
-         #'identity
+        (string-join
          (delq nil
                (append
                 (list emanix/modeline--wifi-status
@@ -169,10 +168,7 @@ reliable refresh.  See `emanix/ewm-tab-bar-slots'."
                    (format "/sys/class/net/%s/operstate" emanix/modeline--wifi-dev))))
     (setq emanix/modeline--wifi-status
           (when (and file (file-readable-p file))
-            (emanix/modeline--wifi-segment
-             (with-temp-buffer
-               (insert-file-contents file)
-               (buffer-string))))))
+            (emanix/modeline--wifi-segment (emanix/modeline--slurp file)))))
   (emanix/modeline--render))
 
 (defun emanix/tab-bar-status ()
@@ -183,10 +179,10 @@ reliable refresh.  See `emanix/ewm-tab-bar-slots'."
                (concat emanix/modeline-status "  "))
             ignore)))
 
-;;;###autoload
 (define-minor-mode emanix/modeline-mode
   "Refresh `emanix/modeline-status' on a timer, and volume on a slower one."
   :global t
+  :group 'emanix
   (when emanix/modeline--timer (cancel-timer emanix/modeline--timer))
   (when emanix/modeline--probe-timer (cancel-timer emanix/modeline--probe-timer))
   (setq emanix/modeline--timer nil

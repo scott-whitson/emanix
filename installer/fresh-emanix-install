@@ -58,15 +58,14 @@ see the target disk until that is cleared: run 'umount -R /mnt' by hand
 (fuser -m /mnt finds the holder), or reboot the ISO."
   fi
 }
-# A signal trap returns to the interrupted command, so the handler must exit or
-# the install would carry on writing into an unmounted target.
-on_signal() { cleanup_target; exit 1; }
 
 # These values reach a Nix string literal or a `bash -c` string in the chroot.
 validate_name() { [[ "$1" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; }
 # "0G" is not "0": mkDisk would create a zero-length swap partition.
 validate_swapsize() { [[ "$1" =~ ^(0|[1-9][0-9]*[MG])$ ]]; }
 validate_gpu() { [[ "$1" =~ ^(amd|intel|none)$ ]]; }
+validate_filesystem() { [[ "$1" =~ ^(btrfs|ext4)$ ]]; }
+validate_yes_no() { [[ "$1" =~ ^([Yy]|[Yy]es|[Nn]|[Nn]o)$ ]]; }
 
 # ask VAR PROMPT DEFAULT VALIDATOR HINT: prompt until the answer validates.
 ask() {
@@ -89,12 +88,11 @@ resolve_repo() {
     return
   fi
   self="$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")"
-  for cand in "$self" /etc/emanix/flake /mnt/flake /run/media/*/*/flake /media/*/flake; do
+  for cand in "$self" /etc/emanix/flake /run/media/*/*/flake /media/*/flake; do
     [ -f "$cand/flake.nix" ] && { REPO="$cand"; return; }
   done
   die "could not locate the emanix flake. Tried: \$EMANIX_REPO, the script's
-parent, /etc/emanix/flake, /mnt/flake, /run/media/*/*/flake,
-/media/*/flake. Set EMANIX_REPO to the repo path and re-run."
+parent, /etc/emanix/flake, /run/media/*/*/flake, /media/*/flake. Set EMANIX_REPO to the repo path and re-run."
 }
 
 # Sets KEY_DIR to the directory holding the staged host key, or leaves it empty.
@@ -130,16 +128,16 @@ staged_key_matches() {
   return 1
 }
 
-# The largest disk that is writable, not USB, and has nothing mounted or
-# swapped on it or on its partitions.
+# The largest whole disk that is writable, not USB, and has nothing mounted or
+# swapped on it or on its partitions. TRAN is last because it can be empty.
 resolve_disk() {
-  local name size ro tran best="" best_size=0
+  local name size ro type tran best="" best_size=0
   [ -z "$DISK" ] || return 0
-  while read -r name size ro tran; do
-    { [ "$ro" = 0 ] && [ "$tran" != usb ]; } || continue
+  while read -r name size ro type tran; do
+    { [ "$type" = disk ] && [ "$ro" = 0 ] && [ "$tran" != usb ]; } || continue
     [ -z "$(lsblk -no MOUNTPOINTS "/dev/$name")" ] || continue
     if [ "$size" -gt "$best_size" ]; then best="$name"; best_size="$size"; fi
-  done < <(lsblk -bdno NAME,SIZE,RO,TRAN)
+  done < <(lsblk -bdno NAME,SIZE,RO,TYPE,TRAN)
   [ -z "$best" ] || DISK="/dev/$best"
 }
 
@@ -193,11 +191,11 @@ a flake that ships templates/default."
     online || die "still no route to cache.nixos.org — the install downloads packages."
   fi
 
-  read -rp "Encrypt the disk with LUKS? [Y/n] " a
-  case "$a" in [Nn]*) LUKS=false ;; *) LUKS=true ;; esac
+  ask LUKS "Encrypt the disk with LUKS? [Y/n] " y validate_yes_no "answer y or n."
+  case "$LUKS" in [Nn]*) LUKS=false ;; *) LUKS=true ;; esac
 
-  read -rp "Root filesystem [btrfs/ext4] (btrfs): " a
-  case "$a" in ext4) FSTYPE=ext4 ;; *) FSTYPE=btrfs ;; esac
+  ask FSTYPE "Root filesystem [btrfs/ext4] (btrfs): " btrfs validate_filesystem \
+    "answer btrfs or ext4."
 
   ask SWAPSIZE "Swap partition size, e.g. 8G, or 0 for none (0): " 0 validate_swapsize \
     "swap size must be '0' or a number followed by M or G, e.g. 8G or 512M."
@@ -286,8 +284,8 @@ whatever upstream main is at lock time -- not the distribution in this image."
 verify_disko_target() {
   local declared
   declared="$(nix eval --raw \
-    "$REPO#nixosConfigurations.$FLAKE_HOST.config.disko.devices.disk.main.device" \
-    2>/dev/null || true)"
+    "$REPO#nixosConfigurations.$FLAKE_HOST.config.disko.devices.disk.main.device" ||
+    true)"
   [ -n "$declared" ] ||
     die "could not read the disko device for $FLAKE_HOST from $REPO.
 Refusing to continue: without it the confirmation below would name a disk this
@@ -300,6 +298,12 @@ it cannot be installed by this script."
 Re-run with --disk $declared if that is the disk you mean, or fix the layout."
 }
 
+# The account a pre-staged host declares. A host that was not built with mkHost
+# has no emanix.username, and the caller then asks.
+declared_username() {
+  nix eval --raw "$REPO#nixosConfigurations.$FLAKE_HOST.config.emanix.username" || true
+}
+
 # Copy the consuming flake into the new user's home: ~/.config/emacs and
 # EMANIX_BIN_DIR point into that checkout. EMANIX_TARGET_ROOT is for the tests.
 copy_staged_flake() {
@@ -307,8 +311,11 @@ copy_staged_flake() {
   repo_name="$(basename -- "$REPO")"
   dest="$root/home/$1/$repo_name"
 
+  # A generated host's flake is /etc/nixos, so the distribution is not staged.
+  # A prestaged run names its own flake, so there the distribution is a mistake.
   if repo_is_distro; then
-    warn "$REPO is the emanix distro itself, not a consuming flake -- nothing to stage into $dest."
+    [ "${MODE:-}" != prestaged ] ||
+      warn "$REPO is the emanix distro itself, not a consuming flake -- nothing to stage into $dest."
     return 0
   fi
   # -L as well: a dangling symlink fails -e, and cp would then abort the run.
@@ -414,8 +421,6 @@ main() {
   # and could read it back from /proc/<pid>/environ.
   pw_from_env="${EMANIX_USER_PASSWORD:-}"
   unset EMANIX_USER_PASSWORD
-  trap cleanup_target EXIT
-  trap on_signal HUP INT TERM
 
   FLAKE_HOST=""
   DISK=""
@@ -441,8 +446,7 @@ main() {
   resolve_repo
 
   known="$(nix eval --raw "$REPO#nixosConfigurations" \
-    --apply 'cfgs: builtins.concatStringsSep " " (builtins.attrNames cfgs)' \
-    2>/dev/null)" || true
+    --apply 'cfgs: builtins.concatStringsSep " " (builtins.attrNames cfgs)')" || true
   [ -n "$known" ] || die "could not enumerate hosts in $REPO — is it a valid flake?"
 
   KEY_DIR=""
@@ -513,6 +517,11 @@ disk."
   say "Partitioning + formatting with disko"
   echo "    disko traces every command it runs, so this prints a wall of '+ ...'"
   echo "    lines. That is normal output, not errors."
+  # Set here and no earlier: before disko runs, anything mounted at /mnt is not
+  # this script's to unmount. A signal trap returns to the interrupted command,
+  # so it must exit, and the exit runs cleanup_target.
+  trap cleanup_target EXIT
+  trap 'exit 1' HUP INT TERM
   # The typed confirmation above named this disk, so disko need not ask again.
   disko --mode destroy,format,mount --yes-wipe-all-disks --flake "$flake_ref"
 
@@ -544,10 +553,9 @@ disk."
   SYSTEM_INSTALLED=1
 
   if [ "$MODE" = prestaged ]; then
-    # The consuming flake defines the account; its home is the only one there.
-    USERNAME="$(nixos-enter --root /mnt -c 'ls /home | head -1' 2>/dev/null || true)"
+    USERNAME="$(declared_username)"
     while ! validate_name "${USERNAME:-}"; do
-      warn "could not determine the account name from /mnt/home."
+      warn "could not read emanix.username for $FLAKE_HOST from $REPO."
       read -rp "Username for this machine's account: " USERNAME
     done
   fi

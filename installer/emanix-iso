@@ -8,24 +8,20 @@ set -euo pipefail
 die() { printf '\n\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 say() { printf '\n\033[1;36m==>\033[0m %s\n' "$*"; }
 
-# The flake this script was built from, substituted at build time. The
-# comparison is split in two so that the substitution does not rewrite it.
-FLAKE="@FLAKE@"
-if [ "$FLAKE" = "@""FLAKE@" ]; then
-  die "not built: run this through the flake instead — nix run .#iso [-- /dev/sdX]. The copy in the repository is only the source the wrapper is built from."
-fi
+# The flake this script was built from. The wrapper in flake.nix exports it.
+: "${EMANIX_ISO_FLAKE:?is not set. Run this through the flake: nix run .#iso [-- /dev/sdX]}"
 
 DEV="${1:-}"
 
-say "Building the keyless installer ISO from $FLAKE"
+say "Building the keyless installer ISO from $EMANIX_ISO_FLAKE"
 ISO_DIR="$(nix build --no-link --print-out-paths \
-  "$FLAKE#nixosConfigurations.installer.config.system.build.isoImage")"
+  "$EMANIX_ISO_FLAKE#nixosConfigurations.installer.config.system.build.isoImage")"
 ISO="$(find "$ISO_DIR/iso" -maxdepth 1 -name '*.iso' -print -quit 2>/dev/null || true)"
 [ -n "$ISO" ] || die "no .iso under $ISO_DIR/iso — see the build log above."
 say "Built: $ISO"
 
 if [ -z "$DEV" ]; then
-  printf '\nFlash it:  nix run %s#iso -- /dev/sdX\n' "$FLAKE"
+  printf '\nFlash it:  nix run %s#iso -- /dev/sdX\n' "$EMANIX_ISO_FLAKE"
   exit 0
 fi
 

@@ -43,7 +43,6 @@
           (?b "both" "Save it and copy it")
           (?q "cancel" "Discard it")))))
 
-;;;###autoload
 (defun emanix/ewm-screenshot (&optional full)
   "Capture a region, then save it, copy it, or both.
 With prefix argument FULL, capture the whole output instead of a region."

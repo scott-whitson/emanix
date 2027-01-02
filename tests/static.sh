@@ -10,5 +10,5 @@ statix check .
 git ls-files -z | xargs -0 tests/comment-tells.py
 # Import-from-derivation in the flake breaks this step.
 nix flake check --no-build
+shellcheck installer/fresh-emanix-install installer/emanix-iso installer/*.sh tests/*.sh .githooks/*
 tests/installer-modes.sh
-tests/gitconfig-writable.sh

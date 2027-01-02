@@ -66,7 +66,6 @@ A config repo holds both a `flake.nix' and a `.git': an installer writes
       (symbol-name (emanix/terminal-backend))
     "terminal"))
 
-;;;###autoload
 (defun emanix-welcome ()
   "Show the emanix orientation buffer."
   (interactive)
@@ -103,10 +102,8 @@ A config repo holds both a `flake.nix' and a `.git': an installer writes
       (goto-char (point-min)))
     (pop-to-buffer buf)))
 
-;;;###autoload
 (defun emanix-welcome-maybe-show ()
   "Show the welcome buffer unless it has been dismissed."
-  (interactive)
   (unless (file-exists-p (emanix-welcome--dismissed-file))
     (emanix-welcome)))
 
@@ -150,7 +147,6 @@ KIND is `info' for a manual in this Emacs, or `url' for the browser.")
       ('info (info target))
       ('url  (browse-url target)))))
 
-;;;###autoload
 (defun emanix-guides ()
   "Show every guide worth knowing about, each openable with RET."
   (interactive)
@@ -171,6 +167,8 @@ KIND is `info' for a manual in this Emacs, or `url' for the browser.")
             (insert (format " %s%s\n" (if (eq kind 'url) "↗ " "  ") blurb))))
         (insert "\n  C-h i reaches the info directory from anywhere.\n"))
       (special-mode)
+      ;; `special-mode' has no TAB binding; the button map has.
+      (use-local-map (make-composed-keymap button-buffer-map special-mode-map))
       (goto-char (point-min)))
     (pop-to-buffer buf)))
 

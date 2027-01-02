@@ -12,7 +12,7 @@ let
       systemctl --user reset-failed ewm-session.service 2>/dev/null
       systemctl --user start ewm-session.service
       local tries=0
-      until [[ "$(emacsclient -e '(and (fboundp (quote ewm-socket)) (ewm-socket))' 2>/dev/null)" == \"* ]]; do
+      until [[ "$(_ec_ewm_socket)" == \"* ]]; do
         if (( ++tries > 30 )); then
           echo "ec: the EWM session did not come up in 30s. See ~/.local/state/ewm/session.log, and session.log.crash for the first failure." >&2
           return 1
@@ -41,22 +41,17 @@ in
       ];
     };
 
-    sessionVariables = {
-      EDITOR = "emacsclient";
-      VISUAL = "emacsclient";
-    } // emanixEnv;
-
     initContent = ''
       # Show the hostname in the prompt over SSH.
       if [[ -n "$SSH_CLIENT" ]]; then
         PROMPT='(%m) %{$fg_bold[green]%}%p %{$fg[cyan]%}%c %{$fg_bold[blue]%}$(git_prompt_info) %{$reset_color%}'
       fi
 
-      ${lib.optionalString (config.emanix.src.binDir != null) ''
-        export PATH="$EMANIX_BIN_DIR:$PATH"
-      ''}
-
-      export PATH="$HOME/.local/bin:$PATH"
+      # Prints EWM's socket as a Lisp string, or nil when the daemon does not
+      # run the compositor.
+      _ec_ewm_socket() {
+        emacsclient -e '(and (fboundp (quote ewm-socket)) (ewm-socket))' 2>/dev/null
+      }
 
       # ec opens a GUI frame on EWM's socket when the daemon runs the
       # compositor, and on this shell's Wayland display otherwise. A consumer
@@ -65,7 +60,7 @@ in
         if (( $+functions[ec_precheck] )); then ec_precheck || return 1; fi
         ${ecStartSession}
         local display
-        display=$(emacsclient -e '(and (fboundp (quote ewm-socket)) (ewm-socket))' 2>/dev/null)
+        display=$(_ec_ewm_socket)
         display=''${display//\"/}
         [[ "$display" == nil ]] && display=
         display=''${display:-$WAYLAND_DISPLAY}
@@ -84,6 +79,15 @@ in
       et() { emacsclient -t "$@"; }
     '';
   };
+
+  home.sessionVariables = {
+    EDITOR = lib.mkDefault "emacsclient";
+    VISUAL = lib.mkDefault "emacsclient";
+  } // emanixEnv;
+
+  # mkBefore keeps these ahead of a consumer's entries, with ~/.local/bin first.
+  home.sessionPath = lib.mkBefore ([ "$HOME/.local/bin" ]
+    ++ lib.optional (config.emanix.src.binDir != null) config.emanix.src.binDir);
 
   # The Emacs daemon is a user service and does not start from a login shell,
   # so it needs the same variables from the user manager.

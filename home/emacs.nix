@@ -37,19 +37,34 @@ in
       (f: lib.nameValuePair "emacs/${f}" { source = link f; });
 
     # A graphical frame on the running daemon, on the Wayland GDK backend.
-    home.file.".local/share/applications/emacsclient.desktop".text = ''
-      [Desktop Entry]
-      Categories=Development;TextEditor;
-      Comment=Edit text
-      Exec=env GDK_BACKEND=wayland emacsclient -c %F
-      GenericName=Text Editor
-      Icon=emacs
-      Keywords=Text;Editor;
-      MimeType=text/english;text/plain;text/x-makefile;text/x-c++hdr;text/x-c++src;text/x-chdr;text/x-csrc;text/x-java;text/x-moc;text/x-pascal;text/x-tcl;text/x-tex;application/x-shellscript;text/x-c;text/x-c++;
-      Name=Emacs Client
-      StartupWMClass=Emacsd
-      Terminal=false
-      Type=Application
-    '';
+    xdg.desktopEntries.emacsclient = {
+      name = "Emacs Client";
+      genericName = "Text Editor";
+      comment = "Edit text";
+      exec = "env GDK_BACKEND=wayland emacsclient -c %F";
+      icon = "emacs";
+      categories = [ "Development" "TextEditor" ];
+      mimeType = [
+        "text/english"
+        "text/plain"
+        "text/x-makefile"
+        "text/x-c++hdr"
+        "text/x-c++src"
+        "text/x-chdr"
+        "text/x-csrc"
+        "text/x-java"
+        "text/x-moc"
+        "text/x-pascal"
+        "text/x-tcl"
+        "text/x-tex"
+        "application/x-shellscript"
+        "text/x-c"
+        "text/x-c++"
+      ];
+      settings = {
+        Keywords = "Text;Editor;";
+        StartupWMClass = "Emacsd";
+      };
+    };
   };
 }

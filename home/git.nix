@@ -59,24 +59,11 @@
     };
 
     # `git config --global` writes ~/.gitconfig when it exists, and otherwise the
-    # managed file, which is read-only. Git reads one global file, so the
-    # writable file must include the managed one.
-    #
-    # ponytail: `git config --global --get` does not follow includes, so it
-    # sees only this file. Upgrade path: seed the managed values into it.
+    # managed file, which is read-only. Git reads both files, and ~/.gitconfig
+    # wins, so an empty one is enough.
     home.activation.gitconfigWritable = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
       if [[ ! -v DRY_RUN ]] && [[ ! -e "$HOME/.gitconfig" ]]; then
-        # Two printfs: only the format string expands \t.
-        {
-          printf '%s\n' \
-            '# Yours: git and anything else is free to write here.' \
-            '# emanix manages ~/.config/git/config (read-only) and git reads only' \
-            '# ONE global file -- this one -- so the managed file is included' \
-            '# below it. Anything set after the include wins over the defaults.' \
-            '[include]'
-          printf '\t%s\n' 'path = ~/.config/git/config'
-        } > "$HOME/.gitconfig"
-        chmod 600 "$HOME/.gitconfig"
+        install -m 600 /dev/null "$HOME/.gitconfig"
       fi
     '';
   };

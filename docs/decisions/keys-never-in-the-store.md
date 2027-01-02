@@ -19,8 +19,8 @@ build machine and in every image built from that closure. No option order,
 permission bit or `builtins.path` filter changes that.
 
 The committed `keys/<host>_host_ed25519.pub` halves stay in the staged flake.
-A public key is not a secret, and `resolve_keys` verifies a staged private
-half against it.
+A public key is not a secret, and `staged_key_matches` verifies a staged
+private half against it.
 
 ## The guard
 

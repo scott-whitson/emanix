@@ -5,10 +5,7 @@
 ;; `emanix/theme-set' switches Emacs and every themed application.
 
 (defvar catppuccin-flavor)
-
-;; Emacs puts its etc/themes on `custom-theme-load-path' but not on
-;; `load-path', and modus-themes.el must be requireable for the overrides.
-(add-to-list 'load-path (expand-file-name "themes/" data-directory))
+(defvar modus-themes-common-palette-overrides)
 
 (defgroup emanix nil
   "The emanix distribution."
@@ -76,16 +73,6 @@ The file is read as data and never evaluated."
           (let ((form (read (current-buffer))))
             (and (consp form) form)))))))
 
-(defun emanix-theme--catppuccin-flavor (name)
-  "Return the catppuccin flavor for theme NAME, from its variant file."
-  (let ((variant (emanix-theme--read
-                  (expand-file-name (format "%s/variant" name)
-                                    emanix-theme--themes-dir))))
-    (cond
-     ((equal variant "light") 'latte)
-     ((equal variant "dark") 'mocha)
-     (t (if (string-match-p "latte" name) 'latte 'mocha)))))
-
 (defun emanix-theme--active-name ()
   "Name of the active theme."
   (or (emanix-theme--read-state) emanix-theme--default))
@@ -148,7 +135,8 @@ Return the theme symbol enabled, or nil.  Never signals."
       (setq modus-themes-common-palette-overrides
             (emanix-theme--modus-overrides name))
       (when (eq theme 'catppuccin)
-        (setq catppuccin-flavor (emanix-theme--catppuccin-flavor name)))
+        (setq catppuccin-flavor
+              (if (equal (plist-get plan :variant) "light") 'latte 'mocha)))
       (mapc #'disable-theme custom-enabled-themes)
       (load-theme theme :no-confirm)
       theme)))
@@ -233,7 +221,6 @@ switches the whole machine to `emanix-theme--seed-name'."
                                          emanix-theme--themes-dir))))
      (directory-files emanix-theme--themes-dir nil "\\`[^.]"))))
 
-;;;###autoload
 (defun emanix/theme-toggle ()
   "Flip between the last-used dark theme and the last-used light one.
 A marker naming a deleted theme is ignored for any theme of that variant."

@@ -4,13 +4,6 @@ let
   hmCfg = config.home-manager.users.${config.emanix.username};
   neomacsBase = hmCfg.emanix.emacs.neomacs.enable;
 
-  # EWM's Smithay needs libdisplay-info < 0.4.0. Scoped to the compositor's
-  # build, because a global overlay would rebuild mesa against the old library.
-  pkgsEwm = pkgs.extend (_final: prev: {
-    libdisplay-info = prev.libdisplay-info_0_3 or prev.libdisplay-info;
-    libdisplay-info_0_3 = prev.libdisplay-info_0_3 or prev.libdisplay-info;
-  });
-
   # The Emacs this host runs, and the one EWM's elisp is compiled against.
   ewmEmacs =
     if neomacsBase
@@ -18,7 +11,7 @@ let
     else import ../emacs/pwayl.nix { inherit pkgs ewm; };
 
   ewmPkgBase = import "${ewm}/nix/default.nix" {
-    pkgs = pkgsEwm;
+    inherit pkgs;
     withScreencastSupport = config.programs.ewm.screencast.enable;
     emacsPackage = ewmEmacs;
   };
@@ -50,63 +43,67 @@ let
 
   # One EWM session. It exits with the status of the session's Emacs; status
   # 15 is a restart request. Run it from a login shell.
-  ewmSession = pkgs.writeShellScriptBin "ewm-session" ''
-    _ewm_run="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-    # Under $HOME, so the logs of a failed session survive a reboot.
-    _ewm_log_dir="$HOME/.local/state/ewm"
-    mkdir -p "$_ewm_log_dir"
-    # A stale daemon holds DRM master. Kill it by its recorded PID, never by
-    # a command-line pattern, which also matches a second session.
-    if _ewm_old=$(cat "$_ewm_run/ewm-session.pid" 2>/dev/null) &&
-      tr '\0' '\n' <"/proc/$_ewm_old/cmdline" 2>/dev/null | grep -qx -- --fg-daemon; then
-      kill "$_ewm_old" 2>/dev/null && sleep 1
-    fi
-    # Trim before launch: the running session holds neomacs.log open.
-    if [ -s "$_ewm_log_dir/neomacs.log" ]; then
-      tail -n 20000 "$_ewm_log_dir/neomacs.log" >"$_ewm_log_dir/neomacs.log.trim" &&
-        mv "$_ewm_log_dir/neomacs.log.trim" "$_ewm_log_dir/neomacs.log"
-    fi
-    if [ -s "$_ewm_log_dir/session.log" ]; then
-      tail -n 20000 "$_ewm_log_dir/session.log" >"$_ewm_log_dir/session.log.1"
-    fi
-    # XKB_DEFAULT_OPTIONS: the compositor builds its keymap at start, before
-    # ewm-input-config loads. NEOMACS_LOG_FILE: a Neomacs daemon logs nothing
-    # without it. RUST_LOG: the Neomacs wrapper's plain `info` makes smithay
-    # log once a second.
-    env LIBSEAT_BACKEND=logind XKB_DEFAULT_OPTIONS=ctrl:nocaps \
-      RUST_LOG=info,smithay=warn \
-      NEOMACS_LOG_FILE="$_ewm_log_dir/neomacs.log" \
-      /run/current-system/sw/bin/ewm >"$_ewm_log_dir/session.log" 2>&1 &
-    _ewm_pid=$!
-    _ewm_launched=$(date +%s)
-    rm -f "$_ewm_run/ewm-restart"
-    echo "$_ewm_pid" >"$_ewm_run/ewm-session.pid"
-    systemctl --user import-environment WAYLAND_DISPLAY DISPLAY 2>/dev/null || true
-    systemctl --user start ewm-session.target 2>/dev/null || true
-    wait "$_ewm_pid"
-    _ewm_status=$?
-    rm -f "$_ewm_run/ewm-session.pid"
-    # Neomacs exits 0 on a restart request, so emanix/ewm-restart also leaves
-    # this marker.
-    if [ -e "$_ewm_run/ewm-restart" ]; then
+  ewmSession = pkgs.writeShellApplication {
+    name = "ewm-session";
+    # No errexit: the script reads the status of a `wait` that may be non-zero.
+    bashOptions = [ ];
+    text = ''
+      _ewm_run="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+      # Under $HOME, so the logs of a failed session survive a reboot.
+      _ewm_log_dir="$HOME/.local/state/ewm"
+      mkdir -p "$_ewm_log_dir"
+      # A stale daemon holds DRM master. Kill it by its recorded PID, never by
+      # a command-line pattern, which also matches a second session.
+      if _ewm_old=$(cat "$_ewm_run/ewm-session.pid" 2>/dev/null) &&
+        tr '\0' '\n' <"/proc/$_ewm_old/cmdline" 2>/dev/null | grep -qx -- --fg-daemon; then
+        kill "$_ewm_old" 2>/dev/null && sleep 1
+      fi
+      # Trim before launch: the running session holds neomacs.log open.
+      if [ -s "$_ewm_log_dir/neomacs.log" ]; then
+        tail -n 20000 "$_ewm_log_dir/neomacs.log" >"$_ewm_log_dir/neomacs.log.trim" &&
+          mv "$_ewm_log_dir/neomacs.log.trim" "$_ewm_log_dir/neomacs.log"
+      fi
+      if [ -s "$_ewm_log_dir/session.log" ]; then
+        tail -n 20000 "$_ewm_log_dir/session.log" >"$_ewm_log_dir/session.log.1"
+      fi
+      # XKB_DEFAULT_OPTIONS: the compositor builds its keymap at start, before
+      # ewm-input-config loads. NEOMACS_LOG_FILE: a Neomacs daemon logs nothing
+      # without it. RUST_LOG: the Neomacs wrapper's plain `info` makes smithay
+      # log once a second.
+      env LIBSEAT_BACKEND=logind XKB_DEFAULT_OPTIONS=ctrl:nocaps \
+        RUST_LOG=info,smithay=warn \
+        NEOMACS_LOG_FILE="$_ewm_log_dir/neomacs.log" \
+        /run/current-system/sw/bin/ewm >"$_ewm_log_dir/session.log" 2>&1 &
+      _ewm_pid=$!
+      _ewm_launched=$(date +%s)
       rm -f "$_ewm_run/ewm-restart"
-      _ewm_status=15
-    fi
-    # Keep the first failure of a burst: each relaunch replaces session.log.1.
-    if [ "$_ewm_status" != 0 ] && [ "$_ewm_status" != 15 ] &&
-      [ -z "$(find "$_ewm_log_dir/session.log.crash" -mmin -10 2>/dev/null)" ]; then
-      tail -n 20000 "$_ewm_log_dir/session.log" >"$_ewm_log_dir/session.log.crash"
-    fi
-    # A session that ends within 15s is a flap. The marker makes the next tty1
-    # login a plain shell and stops a relaunch loop.
-    if [ "$_ewm_status" != 15 ] && [ $(( $(date +%s) - _ewm_launched )) -lt 15 ]; then
-      echo "session ended within 15s of launch (status $_ewm_status)" >"$_ewm_run/ewm-flap"
-    fi
-    # Stops the session targets, so the next session does not inherit units
-    # that think a compositor is running.
-    systemctl --user start ewm-shutdown.target 2>/dev/null || true
-    exit "$_ewm_status"
-  '';
+      echo "$_ewm_pid" >"$_ewm_run/ewm-session.pid"
+      systemctl --user start ewm-session.target 2>/dev/null || true
+      wait "$_ewm_pid"
+      _ewm_status=$?
+      rm -f "$_ewm_run/ewm-session.pid"
+      # Neomacs exits 0 on a restart request, so emanix/ewm-restart also leaves
+      # this marker.
+      if [ -e "$_ewm_run/ewm-restart" ]; then
+        rm -f "$_ewm_run/ewm-restart"
+        _ewm_status=15
+      fi
+      # Keep the first failure of a burst: each relaunch replaces session.log.1.
+      if [ "$_ewm_status" != 0 ] && [ "$_ewm_status" != 15 ] &&
+        [ -z "$(find "$_ewm_log_dir/session.log.crash" -mmin -10 2>/dev/null)" ]; then
+        tail -n 20000 "$_ewm_log_dir/session.log" >"$_ewm_log_dir/session.log.crash"
+      fi
+      # A session that ends within 15s is a flap. The marker makes the next tty1
+      # login a plain shell and stops a relaunch loop.
+      if [ "$_ewm_status" != 15 ] && [ $(( $(date +%s) - _ewm_launched )) -lt 15 ]; then
+        echo "session ended within 15s of launch (status $_ewm_status)" >"$_ewm_run/ewm-flap"
+      fi
+      # Stops the session targets, so the next session does not inherit units
+      # that think a compositor is running.
+      systemctl --user start ewm-shutdown.target 2>/dev/null || true
+      exit "$_ewm_status"
+    '';
+  };
 
   theEmacs = (import ../emacs/packages.nix { inherit pkgs; }).mkEmacs {
     base = ewmEmacs;
@@ -114,11 +111,20 @@ let
     nativeModules = !neomacsBase;
     extraPackages = epkgs: [ ewmPkg ] ++ hmCfg.emanix.emacs.extraPackages epkgs;
   };
-
-  inherit (import ../lib/emanix-env.nix { inherit lib; }) mkEmanixEnv;
 in
 {
   imports = [ "${ewm}/nix/service.nix" ];
+
+  # The tty1 hook below lives in ~/.zprofile. Without zsh as the login shell
+  # the console would log in to a bare shell and EWM would never start.
+  assertions = [{
+    assertion = hmCfg.emanix.ewm.sessionUnit.enable
+      || (hmCfg.programs.zsh.enable
+      && config.users.users.${config.emanix.username}.shell == pkgs.zsh);
+    message = "emanix: EWM starts from ${config.emanix.username}'s ~/.zprofile on tty1, so that "
+      + "account needs zsh (programs.zsh.enable in Home Manager and users.users.<name>.shell), "
+      + "or set emanix.ewm.sessionUnit.enable.";
+  }];
 
   # Hard definitions: importing this module means the system owns the Emacs
   # build, so the home layer must not install a second one.
@@ -128,6 +134,23 @@ in
     # The PrintScreen command's capture tools, also on a host with
     # emanix.gui = false.
     home.packages = [ pkgs.grim pkgs.slurp pkgs.wl-clipboard ];
+
+    # From the tty1 login shell, inside the logind session: a user unit cannot
+    # take DRM master. In ~/.zprofile, after the Home Manager session variables,
+    # so the session's Emacs has them; only this user starts EWM on tty1. A
+    # host whose EWM nests in another compositor sets
+    # emanix.ewm.sessionUnit.enable, which replaces this hook with a unit.
+    programs.zsh.profileExtra = lib.mkIf (!hmCfg.emanix.ewm.sessionUnit.enable) ''
+      if [ -z "$WAYLAND_DISPLAY" ] && [ "$(tty)" = "/dev/tty1" ]; then
+        _ewm_flap="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/ewm-flap"
+        if [ -e "$_ewm_flap" ]; then
+          echo "EWM flapped ($(cat "$_ewm_flap" 2>/dev/null)) — normal shell (rm \"$_ewm_flap\" and log out to re-arm)"
+        else
+          /run/current-system/sw/bin/ewm-session
+          exit 0                   # end session; autologin (if on) relaunches
+        fi
+      fi
+    '';
   };
 
   # The login hook starts the session through this launcher by path. Without
@@ -142,8 +165,6 @@ in
   programs.ewm = {
     enable = true;
     emacsPackage = theEmacs;
-    # Explicit, so the module default never builds ewm-core against the
-    # unscoped libdisplay-info.
     package = ewmPkg;
     extraEmacsArgs =
       "--init-directory ${config.users.users.${config.emanix.username}.home}/.config/emacs";
@@ -160,28 +181,8 @@ in
   programs.dconf.enable = true;
 
   environment = {
-    # From the tty1 login shell, inside the logind session: a user unit cannot
-    # take DRM master. A host whose EWM nests in another compositor sets
-    # emanix.ewm.sessionUnit.enable, which replaces this hook with a unit.
-    loginShellInit = lib.mkIf (!hmCfg.emanix.ewm.sessionUnit.enable) ''
-      if [ -z "$WAYLAND_DISPLAY" ] && [ "$(tty)" = "/dev/tty1" ]; then
-        if [ -e "''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/ewm-flap" ]; then
-          echo "EWM flapped ($(cat "''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/ewm-flap" 2>/dev/null)) — normal shell (rm \"''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/ewm-flap\" and log out to re-arm)"
-        else
-          /run/current-system/sw/bin/ewm-session
-          exit 0                   # end session; autologin (if on) relaunches
-        fi
-      fi
-    '';
-
-    # The login shell starts the EWM Emacs, so the Home Manager session
-    # variables do not reach it. These do: /etc/zshenv sources them first.
-    sessionVariables = (mkEmanixEnv {
-      inherit (hmCfg.emanix) src role theme;
-    }) // {
-      # X11 apps find XWayland here.
-      DISPLAY = ":0";
-    };
+    # X11 apps find XWayland here.
+    sessionVariables.DISPLAY = ":0";
 
     systemPackages = with pkgs; [
       # hiPrio: programs.ewm ships its own bin/ewm-session, which would
@@ -191,7 +192,6 @@ in
       brightnessctl
       swaylock
       swayidle
-      xwayland
       # EWM spawns `xwayland-satellite` by name when an X11 client connects.
       xwayland-satellite
     ];

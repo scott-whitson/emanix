@@ -1,7 +1,7 @@
-{ config, lib, pkgs, emanixLib, ... }:
+{ config, lib, pkgs, ... }:
 
 let
-  themeLib = emanixLib.theme { inherit pkgs; };
+  themeLib = import ../lib/themes.nix { inherit pkgs; };
   # The build-time theme. The runtime theme switcher does not change Firefox.
   activePalette = themeLib.palettes.${config.emanix.theme};
 in

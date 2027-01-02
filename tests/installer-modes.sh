@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Behavioural tests for installer/fresh-emanix-install. The script is run with
 # --check-only, or sourced and its functions called, with stub programs first
-# on PATH. Nothing here touches a disk.
+# on PATH. The device guards of installer/emanix-iso are tested the same way.
+# Nothing here touches a disk.
 #
 # Run by hand: ./tests/installer-modes.sh
 # shellcheck disable=SC2016,SC2034,SC2329  # t evaluates its snippets later
@@ -44,7 +45,7 @@ case "$*" in
   *"passwd '"'"'"*) [ "$(grep -c "passwd '"'"'" "$NI_LOG")" -ge "${SUCCEED_ON:-1}" ] ;;
 esac'
 
-# Run the real script. The stubs keep its EXIT trap away from a real /mnt.
+# Run the real script.
 run() { PATH="$stub:$PATH" "$SCRIPT" "$@" 2>&1; }
 # Run a snippet in a fresh shell with the installer's functions defined.
 inst() { PATH="$stub:$PATH" bash -c 'source "$1"; eval "$2"' inst "$SCRIPT" "$1"; }
@@ -69,6 +70,11 @@ t "an invalid hostname is refused" '[ "$rc" = 1 ] && grep -q "not a valid hostna
 t "--disk without a value is refused" '[[ "$(run --disk)" == *"needs a value"* ]]'
 t "an unknown option is refused" '[[ "$(run --bogus)" == *"unknown option"* ]]'
 t "a second positional argument is refused" '[[ "$(run a b)" == *"unexpected argument"* ]]'
+# Something else is mounted at /mnt. An exit before disko must leave it alone.
+echo mounted > "$tmp/foreign"; : > "$tmp/early.log"
+MNT_FLAG="$tmp/foreign" CLEAN_LOG="$tmp/early.log" run --bogus >/dev/null
+MNT_FLAG="$tmp/foreign" CLEAN_LOG="$tmp/early.log" run brandnewbox --check-only >/dev/null
+t "an exit before disko unmounts nothing" '[ ! -s "$tmp/early.log" ] && [ -s "$tmp/foreign" ]'
 
 echo "validators"
 valid() { V="$2" inst "$1 \"\$V\""; }
@@ -76,6 +82,12 @@ for v in none amd intel; do t "validate_gpu accepts $v" "valid validate_gpu $v";
 for v in nvidia AMD "" "amd; rm -rf /"; do t "validate_gpu rejects '$v'" "! valid validate_gpu '$v'"; done
 for v in 0 8G 512M; do t "validate_swapsize accepts $v" "valid validate_swapsize $v"; done
 for v in 0G 00G 8 "" '8G"; x'; do t "validate_swapsize rejects '$v'" "! valid validate_swapsize '$v'"; done
+for v in btrfs ext4; do t "validate_filesystem accepts $v" "valid validate_filesystem $v"; done
+for v in xfs ext3 BTRFS ""; do t "validate_filesystem rejects '$v'" "! valid validate_filesystem '$v'"; done
+for v in y Y yes n N no; do t "validate_yes_no accepts $v" "valid validate_yes_no $v"; done
+for v in maybe nope yess ""; do t "validate_yes_no rejects '$v'" "! valid validate_yes_no '$v'"; done
+t "a wrong answer is asked again, and the default is not taken for it" \
+  '[ "$(printf "xfs\next4\n" | inst "ask FS \"\" btrfs validate_filesystem hint >/dev/null; echo \$FS")" = ext4 ]'
 for v in a host-1 testuser; do t "validate_name accepts $v" "valid validate_name $v"; done
 for v in "" " " Upper -a a- a_b "root; rm -rf /"; do t "validate_name rejects '$v'" "! valid validate_name '$v'"; done
 t "validate_name rejects a second line" '! valid validate_name $'"'a\\nb'"
@@ -103,17 +115,19 @@ disks() { # lsblk table, [device whose tree reports mount points, that report]
   [ -z "${2:-}" ] || printf '%b' "$3" > "$dir/mounts-$2"
   LSBLK_DIR="$dir" inst 'DISK="${PRESET:-}"; resolve_disk; echo "$DISK"'
 }
-t "the largest disk is chosen" '[ "$(disks "sda 500 0 sata\nnvme0n1 1000 0 nvme")" = /dev/nvme0n1 ]'
-t "a disk with no transport is eligible" '[ "$(disks "vda 1000 0")" = /dev/vda ]'
-t "unmounted partitions do not exclude a disk" '[ "$(disks "sda 500 0 sata" sda "\n\n")" = /dev/sda ]'
-t "a USB disk is never chosen" '[ "$(disks "sdb 9000 0 usb\nsda 500 0 sata")" = /dev/sda ]'
-t "a read-only disk is never chosen" '[ "$(disks "sr0 9000 1 sata\nsda 500 0 sata")" = /dev/sda ]'
+t "the largest disk is chosen" '[ "$(disks "sda 500 0 disk sata\nnvme0n1 1000 0 disk nvme")" = /dev/nvme0n1 ]'
+t "a disk with no transport is eligible" '[ "$(disks "vda 1000 0 disk")" = /dev/vda ]'
+t "unmounted partitions do not exclude a disk" '[ "$(disks "sda 500 0 disk sata" sda "\n\n")" = /dev/sda ]'
+t "a USB disk is never chosen" '[ "$(disks "sdb 9000 0 disk usb\nsda 500 0 disk sata")" = /dev/sda ]'
+t "a read-only disk is never chosen" '[ "$(disks "sdc 9000 1 disk sata\nsda 500 0 disk sata")" = /dev/sda ]'
+t "a loop device or an optical drive is never chosen" \
+  '[ "$(disks "loop0 9000 0 loop\nsr0 8000 0 rom sata\nsda 500 0 disk sata")" = /dev/sda ]'
 t "a disk with a mounted partition is never chosen" \
-  '[ "$(disks "nvme0n1 9000 0 nvme\nsda 500 0 sata" nvme0n1 "\n/data\n")" = /dev/sda ]'
+  '[ "$(disks "nvme0n1 9000 0 disk nvme\nsda 500 0 disk sata" nvme0n1 "\n/data\n")" = /dev/sda ]'
 t "a disk with active swap is never chosen" \
-  '[ "$(disks "nvme0n1 9000 0 nvme\nsda 500 0 sata" nvme0n1 "\n[SWAP]\n")" = /dev/sda ]'
-t "no eligible disk leaves the target empty" '[ -z "$(disks "sdb 9000 0 usb")" ]'
-t "--disk is not overridden" '[ "$(PRESET=/dev/x disks "sda 500 0 sata")" = /dev/x ]'
+  '[ "$(disks "nvme0n1 9000 0 disk nvme\nsda 500 0 disk sata" nvme0n1 "\n[SWAP]\n")" = /dev/sda ]'
+t "no eligible disk leaves the target empty" '[ -z "$(disks "sdb 9000 0 disk usb")" ]'
+t "--disk is not overridden" '[ "$(PRESET=/dev/x disks "sda 500 0 disk sata")" = /dev/x ]'
 
 echo "disko target cross-check"
 mkdir -p "$tmp/nixstub"
@@ -122,6 +136,9 @@ target() { NIX_DECLARED="$1" PATH="$tmp/nixstub:$PATH" inst 'REPO=r FLAKE_HOST=h
 t "the device the flake declares passes" 'target /dev/sda'
 t "a different declared device is fatal" '! target /dev/sdb >/dev/null && [[ "$(target /dev/sdb)" == *"TARGET MISMATCH"* ]]'
 t "an unreadable declared device is fatal" '! target ""'
+account() { NIX_DECLARED="$1" PATH="$tmp/nixstub:$PATH" inst 'REPO=r FLAKE_HOST=h; declared_username' 2>&1; }
+t "the account is the one the host declares" '[ "$(account alice)" = alice ]'
+t "a host with no emanix.username yields nothing, and the run goes on" 'account "" && [ -z "$(account "")" ]'
 
 echo "staged host key"
 if command -v ssh-keygen >/dev/null 2>&1; then
@@ -168,8 +185,8 @@ t "a trailing slash stages into the same directory, never into HOME" \
 mkdir -p "$c/distro/templates/default" "$c/distro/lib" "$c/distro/.git"
 echo '{ }' > "$c/distro/lib/disk.nix"
 echo 'url = "github:scott-whitson/emanix";' > "$c/distro/templates/default/flake.nix"
-t "the distribution itself is not staged, and the reason is printed" \
-  'csf "$c/distro" "$c/t3" | grep -q "distro itself" && [ -z "$(ls -A "$c/t3/home/testuser")" ]'
+t "the distribution itself is not staged, and nothing is printed" \
+  '[ -z "$(csf "$c/distro" "$c/t3")" ] && [ -z "$(ls -A "$c/t3/home/testuser")" ]'
 t "a tree with templates/default and lib/disk.nix is the distribution" 'inst "REPO=$c/distro; repo_is_distro"'
 t "a consuming flake is not the distribution" '! inst "REPO=$c/consumer; repo_is_distro"'
 
@@ -182,6 +199,69 @@ t "the distribution is vendored and the emanix input points at it" \
    [ ! -e "$c/out/emanix-distro/.git" ] && grep -qF "path:./emanix-distro" "$c/out/flake.nix" &&
    ! grep -q github:scott-whitson/emanix "$c/out/flake.nix"'
 t "a template without the emanix URL is fatal" '! inst "REPO=$c/distro; vendor_distro_into $c/drift"'
+
+# Both need a path that passes `test -b`. Nothing opens it: lsblk is a stub.
+blk="$(find /dev -maxdepth 1 -type b -print -quit 2>/dev/null)"
+
+echo "write_generated_flake"
+if [ -n "$blk" ]; then
+  g="$tmp/gen"
+  mkdir -p "$g/repo/templates/default" "$g/repo/lib" "$g/drift/templates/default"
+  printf '%s\n' 'url = "github:scott-whitson/emanix";' 'username = "youruser";' > "$g/repo/templates/default/flake.nix"
+  echo 'url = "github:scott-whitson/emanix";' > "$g/drift/templates/default/flake.nix"
+  echo '{ }' > "$g/repo/lib/disk.nix"
+  gen() { # repo, device, graphics
+    inst "REPO=$g/$1 FLAKE_HOST=box USERNAME=alice DISK=$2 LUKS=false FSTYPE=ext4 SWAPSIZE=8G GPU=$3
+          write_generated_flake $g/out" 2>&1
+  }
+  out="$(gen repo "$blk" none)"
+  t "host.nix carries the answers" \
+    '{ grep -qxF "  hostName = \"box\";" "$g/out/host.nix" && grep -qxF "  device = \"$blk\";" "$g/out/host.nix" &&
+       grep -qxF "  luks = false;" "$g/out/host.nix" && grep -qxF "  filesystem = \"ext4\";" "$g/out/host.nix" &&
+       grep -qxF "  swapSize = \"8G\";" "$g/out/host.nix"; } || { echo "$out"; false; }'
+  t "no graphics driver is null, and not a string" 'grep -qxF "  gpu = null;" "$g/out/host.nix"'
+  t "the username replaces the placeholder, and the distribution is vendored" \
+    'grep -qF "username = \"alice\";" "$g/out/flake.nix" && ! grep -q youruser "$g/out/flake.nix" &&
+     grep -qF "path:./emanix-distro" "$g/out/flake.nix" && [ -d "$g/out/emanix-distro/lib" ]'
+  t "the hardware configuration is a stub that evaluates" '[ "$(cat "$g/out/hardware-configuration.nix")" = "{ }" ]'
+  gen repo "$blk" amd >/dev/null
+  t "a graphics driver is a string" 'grep -qxF "  gpu = \"amd\";" "$g/out/host.nix"'
+  t "a template without the username placeholder is fatal" \
+    '! gen drift "$blk" none >/dev/null && [[ "$(gen drift "$blk" none)" == *"failed to set the username"* ]]'
+  t "a device that is not a block device is fatal" \
+    '! gen repo "$g/repo" none >/dev/null && [[ "$(gen repo "$g/repo" none)" == *"not a block device"* ]]'
+else
+  echo "  skip this machine has no block device in /dev"
+fi
+
+echo "emanix-iso device guards"
+i="$tmp/iso"
+mkdir -p "$i/stub" "$i/out/iso"
+: > "$i/out/iso/emanix.iso"
+mkstub "$i/stub/nix" "echo $i/out"
+# The confirmation is never typed here, so this stub must never run.
+mkstub "$i/stub/sudo" "echo \"\$*\" >> $i/sudo.log"
+iso() { # lsblk TYPE, lsblk MOUNTPOINTS, then the arguments of emanix-iso
+  local dir type="$1" mounts="$2"
+  shift 2
+  dir="$(mktemp -d -p "$tmp")"
+  echo "$type" > "$dir/table"
+  [ -z "${1:-}" ] || printf '%b' "$mounts" > "$dir/mounts-${1##*/}"
+  echo no | LSBLK_DIR="$dir" EMANIX_ISO_FLAKE=/fake PATH="$i/stub:$stub:$PATH" bash "${SCRIPT%/*}/emanix-iso" "$@" 2>&1
+}
+t "the source copy refuses to run outside the flake wrapper" \
+  '! out="$(env -u FLAKE bash "${SCRIPT%/*}/emanix-iso" 2>&1)" && grep -qF "nix run .#iso" <<<"$out"'
+t "no device builds and flashes nothing" 'iso disk "" | grep -q "Flash it"'
+t "a path that is not a block device is refused" '[[ "$(iso disk "" "$i/out")" == *"is not a block device"* ]]'
+if [ -n "$blk" ]; then
+  t "a partition is refused" '[[ "$(iso part "" "$blk")" == *"not a whole disk"* ]]'
+  t "the disk under / is refused" '[[ "$(iso disk "/boot\n/\n" "$blk")" == *"backs the running system"* ]]'
+  t "a disk in use is refused" '[[ "$(iso disk "\n/data\n" "$blk")" == *"is in use at /data"* ]]'
+  t "a wrong confirmation aborts" '! iso disk "" "$blk" >/dev/null && [[ "$(iso disk "" "$blk")" == *"aborted"* ]]'
+else
+  echo "  skip this machine has no block device in /dev"
+fi
+t "nothing reached the flash command" '[ ! -e "$i/sudo.log" ]'
 
 echo "cleanup after a failure"
 flag="$tmp/mounted"
@@ -205,8 +285,9 @@ out="$(clean 1 INSTALL_OK=1)"
 t "a finished install is not unmounted" '[ ! -s "$tmp/clean.log" ] && [ -z "$out" ]'
 out="$(clean 0 :)"
 t "nothing mounted means nothing to do" '[ ! -s "$tmp/clean.log" ] && [ -z "$out" ]'
-out="$(clean 1 'trap cleanup_target EXIT; trap on_signal HUP INT TERM; kill -TERM $$; echo RESUMED; INSTALL_OK=1')"; rc=$?
-t "a signal releases the target and stops the install" '[ "$rc" = 1 ] && released && ! grep -q RESUMED <<<"$out"'
+out="$(UMOUNT_FAILS=1 clean 1 'trap cleanup_target EXIT; trap "exit 1" HUP INT TERM; kill -TERM $$; echo RESUMED; INSTALL_OK=1')"; rc=$?
+t "a signal releases the target once and stops the install" \
+  '[ "$rc" = 1 ] && released && [ "$(grep -c umount "$tmp/clean.log")" = 1 ] && ! grep -q RESUMED <<<"$out"'
 
 echo "password"
 ni() { # snippet; prints its output, leaves the stub's log and stdin in $tmp

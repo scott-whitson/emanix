@@ -8,7 +8,17 @@
   `(condition-case err (progn ,@body)
      (error (message "fallback: %S" err))))
 
-(add-to-list 'load-path (expand-file-name "lisp" user-emacs-directory))
+;; lisp/ sits beside init.el's true location, as this file does.
+(add-to-list 'load-path
+             (expand-file-name "lisp" (or (bound-and-true-p emanix/init-dir)
+                                          user-emacs-directory)))
+
+;; config.el loads custom.el last, so a config.el that failed never read it. A
+;; Customize save from this session would then write the file without the
+;; values it held. `custom-file' is unset when config.el failed before line 16.
+(emanix/fallback--try
+  (setq custom-file (locate-user-emacs-file "custom.el"))
+  (load custom-file :no-error))
 
 ;; catppuccin's autoloads file puts the theme on `custom-theme-load-path'.
 (emanix/fallback--try

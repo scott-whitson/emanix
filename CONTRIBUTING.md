@@ -63,8 +63,8 @@ EMACS=$(nix build --no-link --print-out-paths .#emacs)/bin/emacs ./tests/init-gu
 ```
 
 `tests/static.sh` runs the linters, `tests/comment-tells.py`,
-`nix flake check --no-build`, `tests/installer-modes.sh` and
-`tests/gitconfig-writable.sh`. To run it before each push:
+`nix flake check --no-build`, `shellcheck` and `tests/installer-modes.sh`. To
+run it before each push:
 
 ```bash
 git config core.hooksPath .githooks
@@ -75,15 +75,13 @@ and Markdown, such as filler words, dashes used as punctuation, banner
 lines and a comment longer than 15 lines. The rules are at the top of the file. To exempt a line, put `tell-ok`
 on it or on the line before it.
 
-These tests are not flake checks, because each needs something that a build
-sandbox does not have:
+These tests are not flake checks:
 
-| Test | Needs |
+| Test | Reason |
 | --- | --- |
-| `tests/installer-modes.sh` | The installer script and stub programs on `PATH` |
-| `tests/gitconfig-writable.sh` | A scratch `$HOME` |
-| `tests/init-guard.sh` | The distribution's Emacs, because it loads the real `config.el` |
-| `nix build .#install-test -L` | KVM. It runs `fresh-emanix-install` in a VM against an empty disk, then boots the installed system |
+| `tests/installer-modes.sh` | Its first case runs `nix eval` on this flake, and a build sandbox has no Nix daemon and no flake inputs |
+| `tests/init-guard.sh` | It needs the distribution's Emacs, because it loads the real `config.el` |
+| `nix build .#install-test -L` | It needs KVM and builds a whole host. It runs `fresh-emanix-install` in a VM against an empty disk, then boots the installed system |
 
 `.github/workflows/ci.yml` runs `tests/static.sh` on each pull request. On
 `main` it also builds every check, runs `init-guard.sh` and runs the install

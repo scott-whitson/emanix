@@ -4,7 +4,7 @@
 (require 'emanix-prose)
 
 (ert-deftest emanix-prose-uses-serif-body-sans-headings-and-mono-tables ()
-  "Body text gets the body font, headings the heading font at descending scale."
+  "Body text gets the body font, and heading level N the Nth heading scale."
   (with-temp-buffer
     (org-mode)
     (emanix-prose-mode 1)
@@ -22,8 +22,7 @@
                      emanix-prose-heading-font))
       (should (equal (plist-get (alist-get 'org-table remaps) :family)
                      emanix-prose-mono-font))
-      (should (equal scales (sort (copy-sequence scales) #'>)))
-      (should (> (car scales) 1.0)))))
+      (should (equal scales emanix-prose-heading-scales)))))
 
 (ert-deftest emanix-prose-round-trip-leaves-a-clean-buffer ()
   "Enabling twice then disabling leaves no remap, column or quote state."

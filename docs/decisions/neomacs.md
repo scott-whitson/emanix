@@ -44,7 +44,7 @@ compositor and the editor are one process.
 before it, because the daemon provides the feature `neomacs` only when it
 opens a graphical connection.
 
-## Why three inputs are not followed
+## Why four inputs are not followed
 
 `crane`, `rust-overlay`, `flake-parts` and `nix-wpe-webkit` keep their own
 pins. Neomacs' Cachix artifacts are built against those pins, and following

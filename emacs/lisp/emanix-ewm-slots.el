@@ -21,14 +21,30 @@
 ;; Each frame carries its slot number in the `emanix/ewm-slot' frame
 ;; parameter, so selecting slot 3 never creates 1 and 2.
 
+(defun emanix/ewm--fill-slots (slots)
+  "Return SLOTS with each nil replaced by the lowest slot number not in use.
+SLOTS holds the `emanix/ewm-slot' of each frame on one output, in strip order."
+  (let ((next 0))
+    (mapcar (lambda (slot)
+              (or slot
+                  (progn (while (memql (setq next (1+ next)) slots))
+                         next)))
+            slots)))
+
+(defun emanix/ewm--numbered-frames (output)
+  "Return a (SLOT . FRAME) pair for each frame on OUTPUT, in strip order.
+An untagged frame gets the slot `emanix/ewm--fill-slots' gives it."
+  (let ((frames (ewm--strip-frames output)))
+    (seq-mapn #'cons
+              (emanix/ewm--fill-slots
+               (mapcar (lambda (f) (frame-parameter f 'emanix/ewm-slot)) frames))
+              frames)))
+
 (defun emanix/ewm--adopt-slots (output)
-  "Tag each untagged frame on OUTPUT with its strip position.
-That is the number the tab bar shows for it."
-  (let ((pos 0))
-    (dolist (frame (ewm--strip-frames output))
-      (setq pos (1+ pos))
-      (unless (frame-parameter frame 'emanix/ewm-slot)
-        (set-frame-parameter frame 'emanix/ewm-slot pos)))))
+  "Tag each untagged frame on OUTPUT with the slot the tab bar shows for it."
+  (pcase-dolist (`(,slot . ,frame) (emanix/ewm--numbered-frames output))
+    (unless (frame-parameter frame 'emanix/ewm-slot)
+      (set-frame-parameter frame 'emanix/ewm-slot slot))))
 
 (defun emanix/ewm--slot-frame (slot output)
   "Return the frame keyed to SLOT on OUTPUT, or nil.
@@ -116,14 +132,8 @@ s-w launches Firefox; s-<return> opens Ghostty."
   (when (fboundp 'ewm--focused-frame)
     (let* ((focused (ewm--focused-frame))
            (output (frame-parameter focused 'ewm-output))
-           (frames (and output (ewm--strip-frames output)))
-           (pos 0)
-           pairs)
-      ;; An untagged frame is numbered by its strip position.
-      (dolist (f frames)
-        (setq pos (1+ pos))
-        (push (cons (or (frame-parameter f 'emanix/ewm-slot) pos) f) pairs))
-      (setq pairs (sort (nreverse pairs) :key #'car))
+           (pairs (sort (and output (emanix/ewm--numbered-frames output))
+                        :key #'car)))
       (mapcar
        (lambda (pair)
          (let* ((num (car pair))

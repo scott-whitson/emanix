@@ -108,4 +108,13 @@ A build without ghostel must not advertise ghostel."
           (unless (eq backend 'ghostel)
             (should-not (string-match-p "ghostel" text))))))))
 
+(ert-deftest emanix-guides-binds-tab-to-the-next-entry ()
+  "The guides buffer says TAB moves between entries, so TAB must be bound."
+  (cl-letf (((symbol-function 'pop-to-buffer) #'ignore))
+    (emanix-guides))
+  (with-current-buffer "*emanix-guides*"
+    (should (eq #'forward-button (key-binding (kbd "TAB"))))
+    (should (eq #'quit-window (key-binding "q"))))
+  (kill-buffer "*emanix-guides*"))
+
 ;;; emanix-welcome-test.el ends here

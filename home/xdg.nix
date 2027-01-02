@@ -1,15 +1,13 @@
-{ lib, ... }:
-
 {
   xdg = {
     enable = true;
     mime.enable = true;
+    # Home Manager ignores a consumer's xdg.mimeApps.defaultApplications unless
+    # this is on.
     mimeApps.enable = true;
 
     userDirs = {
       enable = true;
-      # Off, so Home Manager does not create ~/Desktop and the rest.
-      createDirectories = lib.mkDefault false;
       setSessionVariables = true;
     };
   };

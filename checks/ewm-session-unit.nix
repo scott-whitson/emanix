@@ -19,7 +19,7 @@ let
     };
   };
 
-  hooked = config: lib.hasInfix "ewm-session" config.environment.loginShellInit;
+  hooked = config: lib.hasInfix "ewm-session" config.home-manager.users.checkuser.programs.zsh.profileExtra;
   services = config: config.home-manager.users.checkuser.systemd.user.services;
   session = (services unit).ewm-session;
 in

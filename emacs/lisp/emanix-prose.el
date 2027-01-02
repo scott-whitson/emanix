@@ -41,14 +41,12 @@ Recorded on the first enable only, because a repeat enable sees them off.")
 
 (defun emanix-prose--heading-remaps ()
   "Return heading remaps for org-level-{1..6}."
-  (let ((n 0))
-    (mapcar (lambda (scale)
-              (setq n (1+ n))
-              (cons (intern (format "org-level-%d" n))
-                    (list :family emanix-prose-heading-font
-                          :weight 'semibold
-                          :height scale)))
-            emanix-prose-heading-scales)))
+  (seq-map-indexed (lambda (scale i)
+                     (cons (intern (format "org-level-%d" (1+ i)))
+                           (list :family emanix-prose-heading-font
+                                 :weight 'semibold
+                                 :height scale)))
+                   emanix-prose-heading-scales))
 
 (defun emanix-prose--mono (faces)
   "Return remaps forcing FACES to `emanix-prose-mono-font'."
@@ -143,7 +141,6 @@ Recorded on the first enable only, because a repeat enable sees them off.")
                #'emanix-prose--inhibit-electric-quote t)
   (electric-quote-local-mode -1))
 
-;;;###autoload
 (define-minor-mode emanix-prose-mode
   "Render the current org buffer as prose."
   :lighter " Prose"

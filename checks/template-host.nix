@@ -4,20 +4,20 @@
 # in step.
 { lib, checkHost, assertAll, disko, nixos-hardware }:
 let
+  template = import ../templates/default/host.nix;
+  # hardwareModule is the argument: the template names no module, and the last
+  # assertion needs a host that names one.
   host = hardwareModule: checkHost {
-    hostName = "templatehost";
+    inherit (template) hostName;
     username = "templateuser";
     # stub-hardware.nix sets a root filesystem, which collides with disko's.
     hardware = { boot.loader.grub.enable = false; };
     extraModules = [
       disko.nixosModules.disko
       (import ../lib/disk.nix {
-        device = "/dev/vda";
-        luks = false;
-        filesystem = "btrfs";
-        swapSize = "0";
+        inherit (template) device luks filesystem swapSize;
       })
-      { emanix.hardware.gpu = "amd"; }
+      { emanix.hardware.gpu = template.gpu; }
       ../templates/default/configuration.nix
       ../modules/ewm.nix
     ]

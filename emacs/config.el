@@ -1,7 +1,10 @@
 ;;; config.el --- the emanix Emacs configuration (deployed by home/emacs.nix) -*- lexical-binding: t; -*-
 ;; Packages are installed by Nix (emacs/packages.nix); this file configures them.
 
-(add-to-list 'load-path (locate-user-emacs-file "lisp"))
+;; lisp/ sits beside init.el's true location, as config.el does.
+(add-to-list 'load-path
+             (expand-file-name "lisp" (or (bound-and-true-p emanix/init-dir)
+                                          user-emacs-directory)))
 ;; package.el is off, so nothing else loads a Nix package's autoloads file.
 (when (require 'emanix-autoloads nil :no-error)
   (emanix-autoloads-load))
@@ -9,8 +12,8 @@
 ;; which can precede the require below; a void function there drops the note
 ;; from the database.
 (autoload 'emanix-prose-mode "emanix-prose" "Render the current buffer as prose." t)
+;; Loaded near the end of this file, so a saved Customize value wins.
 (setq custom-file (locate-user-emacs-file "custom.el"))
-(load custom-file :no-error)
 
 ;; --- Basics ---
 (set-face-attribute 'default nil :family "IBM Plex Mono" :height 110)
@@ -35,18 +38,19 @@
       ring-bell-function #'ignore)
 (savehist-mode 1)
 (recentf-mode 1)
+;; inotify is flaky on NixOS, so poll.
+(setopt auto-revert-use-notify nil
+        auto-revert-interval 1
+        auto-revert-verbose nil)
 (global-auto-revert-mode 1)
-(setq auto-revert-use-file-system-watcher nil  ; inotify is flaky on NixOS, so poll
-      auto-revert-interval 1                    ; poll every 1s
-      auto-revert-verbose nil)
 (column-number-mode 1)
 
 ;;;; Window management
 ;; Resizing (Shift+arrows).
-(global-set-key (kbd "S-<left>") #'shrink-window-horizontally)
-(global-set-key (kbd "S-<right>") #'enlarge-window-horizontally)
-(global-set-key (kbd "S-<down>") #'shrink-window)
-(global-set-key (kbd "S-<up>")    #'enlarge-window)
+(keymap-global-set "S-<left>" #'shrink-window-horizontally)
+(keymap-global-set "S-<right>" #'enlarge-window-horizontally)
+(keymap-global-set "S-<down>" #'shrink-window)
+(keymap-global-set "S-<up>"    #'enlarge-window)
 
 ;; org-mode shadows winner's own C-c <left>/<right>, so undo and redo live on
 ;; the C-c w map. Set before the mode is enabled.
@@ -64,13 +68,12 @@
   "=" #'balance-windows
   "w" #'window-configuration-to-register
   "j" #'jump-to-register)
-(global-set-key (kbd "C-c w") emanix/window-map)
+(keymap-global-set "C-c w" emanix/window-map)
 
 ;; ace-window overlays a letter on each window when there are three or more.
-(require 'ace-window)
 (setq aw-keys '(?a ?s ?d ?f ?g ?h ?j ?k ?l)
       aw-scope 'frame)
-(global-set-key (kbd "C-x o") #'ace-window)
+(keymap-global-set "C-x o" #'ace-window)
 (keymap-set emanix/window-map "m" #'ace-swap-window)
 
 ;; On `emulation-mode-map-alists' because org-mode, diff-mode and gnus claim
@@ -130,7 +133,8 @@ takes emacsclient down."
       (member (buffer-name buf) emanix/buffer-protect-names)))
 
 (defun emanix/buffer-under-p (buf dir)
-  "Non-nil if BUF visits a file under DIR."
+  "Non-nil if BUF visits a file under DIR.
+For the predicates a consumer adds to `emanix/buffer-group-alist'."
   (when-let* ((f (buffer-file-name buf)))
     (string-prefix-p (expand-file-name dir) (file-truename f))))
 
@@ -163,36 +167,35 @@ PREDICATE is called with an unprotected buffer and returns non-nil to kill it.")
     (message "Killed %d buffer%s in group %S" killed (if (= killed 1) "" "s") name)))
 
 ;; `C-c k' is meow-dispatch; `C-c K' is the super-kill.
-(global-set-key (kbd "C-c K") #'emanix/kill-buffer-group)
+(keymap-global-set "C-c K" #'emanix/kill-buffer-group)
 
 ;; --- Minibuffer completion: vertico + orderless + consult + marginalia + embark ---
 (require 'vertico)
 (require 'orderless)
 (require 'marginalia)
-(require 'consult)
 (require 'corfu)
 (vertico-mode 1)
 (marginalia-mode 1)
 (setq completion-styles '(orderless basic)
       completion-category-defaults nil
       completion-category-overrides '((file (styles partial-completion))))
-(global-set-key (kbd "C-s") #'consult-line)
-(global-set-key (kbd "C-x b") #'consult-buffer)
-(global-set-key (kbd "M-g g") #'consult-goto-line)
-(global-set-key (kbd "M-g i") #'consult-imenu)
-(global-set-key (kbd "M-y") #'consult-yank-pop)
-(global-set-key (kbd "C-c f") #'consult-ripgrep)
-(global-set-key (kbd "C-c b") #'consult-bookmark)
-(global-set-key (kbd "C-.") #'embark-act)
-(global-set-key (kbd "C-h B") #'embark-bindings)
+(keymap-global-set "C-s" #'consult-line)
+(keymap-global-set "C-x b" #'consult-buffer)
+(keymap-global-set "M-g g" #'consult-goto-line)
+(keymap-global-set "M-g i" #'consult-imenu)
+(keymap-global-set "M-y" #'consult-yank-pop)
+(keymap-global-set "C-c f" #'consult-ripgrep)
+(keymap-global-set "C-c b" #'consult-bookmark)
+(keymap-global-set "C-." #'embark-act)
+(keymap-global-set "C-h B" #'embark-bindings)
 
 ;; --- In-buffer completion ---
+;; `corfu-mode' reads `corfu-auto' when it turns on in a buffer.
+(setopt corfu-auto t
+        corfu-auto-delay 0.15)
 (global-corfu-mode 1)
-(setq corfu-auto t)
-(setq-default corfu-auto-delay 0.15)
 
 ;; --- Meow: modal editing (qwerty layout, per meow README) ---
-(require 'avy)
 (require 'meow)
 (defun meow-setup ()
   (setq meow-cheatsheet-layout meow-cheatsheet-layout-qwerty)
@@ -285,7 +288,7 @@ PREDICATE is called with an unprotected buffer and returns non-nil to kill it.")
   "Let ESC reach the terminal program in this eat buffer."
   (let ((map (make-sparse-keymap)))
     (set-keymap-parent map meow-insert-state-keymap)
-    (define-key map (kbd "<escape>")
+    (keymap-set map "<escape>"
                 '(menu-item "" emanix/eat-send-escape
                             :filter (lambda (cmd)
                                       (if (or (bound-and-true-p eat--semi-char-mode)
@@ -306,10 +309,10 @@ PREDICATE is called with an unprotected buffer and returns non-nil to kill it.")
       dired-dwim-target t)
 (setq dirvish-attributes '(file-time file-size)
       dirvish-time-format-string "%Y-%m-%d %H:%M")
-(global-set-key (kbd "C-c d") #'dirvish)
+(keymap-global-set "C-c d" #'dirvish)
 
 ;; --- Git ---
-(global-set-key (kbd "C-x g") #'magit-status)
+(keymap-global-set "C-x g" #'magit-status)
 
 ;; EDITOR is emacsclient, so a shell `git commit' can be the first use of
 ;; magit. magit adds its setup to `find-file-hook' during the hook's own run,
@@ -340,17 +343,15 @@ PREDICATE is called with an unprotected buffer and returns non-nil to kill it.")
 (when (treesit-language-available-p 'python)
   (add-to-list 'major-mode-remap-alist '(python-mode . python-ts-mode)))
 
-;; The distribution installs no language server; a consumer adds one in personal.el.
-(dolist (hook '(nix-ts-mode-hook python-ts-mode-hook))
-  (add-hook hook #'eglot-ensure))
+;; The distribution installs no language server. A consumer adds one in
+;; personal.el, with `eglot-ensure' on the hooks of the modes it serves.
 
 ;; Defaults sized for a daemon that runs for days.
-(with-eval-after-load 'eglot
-  (setq eglot-events-buffer-config '(:size 0 :format short)
-        eglot-sync-connect 0
-        eglot-autoshutdown t
-        eglot-extend-to-xref t
-        eglot-code-action-indications '(eldoc-hint)))
+(setq eglot-events-buffer-config '(:size 0 :format short)
+      eglot-sync-connect 0
+      eglot-autoshutdown t
+      eglot-extend-to-xref t
+      eglot-code-action-indications '(eldoc-hint))
 
 ;; nixpkgs-fmt is this repo's `nix fmt' formatter.
 (require 'apheleia)
@@ -360,12 +361,12 @@ PREDICATE is called with an unprotected buffer and returns non-nil to kill it.")
 (apheleia-global-mode 1)
 
 ;; Diagnostics and refactoring, on C-c e.
-(global-set-key (kbd "C-c e n") #'flymake-goto-next-error)
-(global-set-key (kbd "C-c e p") #'flymake-goto-prev-error)
-(global-set-key (kbd "C-c e l") #'consult-flymake)
-(global-set-key (kbd "C-c e r") #'eglot-rename)
-(global-set-key (kbd "C-c e a") #'eglot-code-actions)
-(global-set-key (kbd "C-c e =") #'apheleia-format-buffer)
+(keymap-global-set "C-c e n" #'flymake-goto-next-error)
+(keymap-global-set "C-c e p" #'flymake-goto-prev-error)
+(keymap-global-set "C-c e l" #'consult-flymake)
+(keymap-global-set "C-c e r" #'eglot-rename)
+(keymap-global-set "C-c e a" #'eglot-code-actions)
+(keymap-global-set "C-c e =" #'apheleia-format-buffer)
 
 ;; Show the project name in the mode line.
 (setq project-mode-line t)
@@ -374,9 +375,9 @@ PREDICATE is called with an unprotected buffer and returns non-nil to kill it.")
 (require 'org)
 (setq org-return-follows-link t)
 (require 'org-id)
-;; A consumer overrides these in its personal layer.
+;; A consumer that moves the vault sets `org-directory' and
+;; `org-roam-directory' in personal.el. The directory is made after that load.
 (setq org-directory (expand-file-name "~/docs/org"))
-(make-directory org-directory t)
 (when (require 'org-roam nil :no-error)
   (setq org-roam-directory org-directory)
   ;; Syncthing's .stversions/ copies carry real :ID: properties. Added, because
@@ -389,9 +390,9 @@ PREDICATE is called with an unprotected buffer and returns non-nil to kill it.")
   ;; timer or before the first node command.
   (cl-letf (((symbol-function 'org-roam-db-sync) #'ignore))
     (org-roam-db-autosync-mode 1))
-  (global-set-key (kbd "C-c n f") #'org-roam-node-find)
-  (global-set-key (kbd "C-c n i") #'org-roam-node-insert)
-  (global-set-key (kbd "C-c n c") #'org-roam-capture)
+  (keymap-global-set "C-c n f" #'org-roam-node-find)
+  (keymap-global-set "C-c n i" #'org-roam-node-insert)
+  (keymap-global-set "C-c n c" #'org-roam-capture)
 
   ;; org-roam has no file watcher, so a file made outside Emacs stays out of
   ;; the db. See docs/decisions/org-roam-db-freshness.md.
@@ -451,7 +452,7 @@ Advice before the node commands, which read the db."
     (advice-add command :before #'emanix/org-roam-startup-sync))
   (setq emanix/org-roam-deferred-sync-timer
         (run-with-idle-timer 5 nil #'emanix/org-roam-idle-sync)))
-(global-set-key (kbd "C-c a") #'org-agenda)
+(keymap-global-set "C-c a" #'org-agenda)
 
 ;; `q' and `Q' also release the org buffers the agenda opened, as `x' does.
 (with-eval-after-load 'org-agenda
@@ -501,10 +502,10 @@ Advice before the node commands, which read the db."
 ;; Prose rendering for org. C-c z toggles it; C-c + / - / 0 scale the text.
 (when (fboundp 'emanix-prose-mode)
   (add-hook 'org-mode-hook #'emanix-prose-mode)
-  (global-set-key (kbd "C-c z") #'emanix-prose-mode)
-  (global-set-key (kbd "C-c +") #'text-scale-adjust)
-  (global-set-key (kbd "C-c -") #'text-scale-adjust)
-  (global-set-key (kbd "C-c 0") #'text-scale-adjust))
+  (keymap-global-set "C-c z" #'emanix-prose-mode)
+  (keymap-global-set "C-c +" #'text-scale-adjust)
+  (keymap-global-set "C-c -" #'text-scale-adjust)
+  (keymap-global-set "C-c 0" #'text-scale-adjust))
 
 ;; trivialBuild generates no autoloads file for markdown-modern.
 (autoload 'markdown-modern-mode "markdown-modern"
@@ -512,12 +513,12 @@ Advice before the node commands, which read the db."
 (add-to-list 'auto-mode-alist '("\\.md\\'" . markdown-modern-mode))
 ;; App launcher: EWM's s-d on every machine.
 (when (fboundp 'emanix/launch-app)
-  (global-set-key (kbd "C-c o") #'emanix/launch-app))
+  (keymap-global-set "C-c o" #'emanix/launch-app))
 
 ;; Buffer terminal: ghostel where its library is found, else eat, else
-;; `ansi-term'. C-u C-c t opens a new one. The guard keeps the key on ghostel
-;; if lisp/emanix-terminal.el failed to load.
-(global-set-key (kbd "C-c t") (if (fboundp 'emanix/terminal) #'emanix/terminal #'ghostel))
+;; `ansi-term'. C-u C-c t opens a new one. The search keeps the key on a
+;; terminal if lisp/emanix-terminal.el failed to load.
+(keymap-global-set "C-c t" (seq-find #'fboundp '(emanix/terminal ghostel ansi-term)))
 
 ;; eat's default leaves a dead buffer behind on exit.
 (setopt eat-kill-buffer-on-exit t)
@@ -562,7 +563,7 @@ Advice before the node commands, which read the db."
 ;; C-c v flips dark/light. Lowercase: checks/welcome-keys.nix does not extract
 ;; an uppercase key.
 (when (fboundp 'emanix/theme-toggle)
-  (global-set-key (kbd "C-c v") #'emanix/theme-toggle))
+  (keymap-global-set "C-c v" #'emanix/theme-toggle))
 (when (fboundp 'emanix/theme-init)
   (emanix/theme-init))
 (when (fboundp 'emanix/modeline-mode)
@@ -583,13 +584,13 @@ Advice before the node commands, which read the db."
 (when (fboundp 'emanix-welcome-maybe-show)
   (add-hook 'emacs-startup-hook #'emanix-welcome-maybe-show))
 (when (fboundp 'emanix-welcome)
-  (global-set-key (kbd "C-c ?") #'emanix-welcome))
+  (keymap-global-set "C-c ?" #'emanix-welcome))
 
 ;; EWM loads from --eval after init, so its session glue waits for the feature.
 (with-eval-after-load 'ewm
   (require 'emanix-ewm nil :no-error)
   ;; A C-c chord, so a stray super key cannot end the session.
-  (global-set-key (kbd "C-c R") #'emanix/ewm-restart)
+  (keymap-global-set "C-c R" #'emanix/ewm-restart)
   (when (boundp 'ewm-mode-map)
     (when (fboundp 'emanix/ewm-bind-slot-keys)
       (emanix/ewm-bind-slot-keys ewm-mode-map))
@@ -597,8 +598,11 @@ Advice before the node commands, which read the db."
       (ewm--send-intercept-keys))))
 
 ;; --- Consumer extension point ---
+(load custom-file :no-error)
 ;; personal.el loads last and can override anything above. Its errors are
 ;; logged, so they do not trip init.el's fallback.
 (condition-case err
     (load (locate-user-emacs-file "personal.el") :no-error :nomessage)
   (error (message "emanix: personal.el failed (%S)" err)))
+(with-demoted-errors "emanix: org-directory: %S"
+  (make-directory org-directory t))

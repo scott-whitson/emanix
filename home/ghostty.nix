@@ -1,7 +1,7 @@
-{ config, lib, pkgs, emanixLib, ... }:
+{ config, lib, pkgs, ... }:
 
 let
-  themeLib = emanixLib.theme { inherit pkgs; };
+  themeLib = import ../lib/themes.nix { inherit pkgs; };
   inherit (themeLib) palettes ghostty;
 in
 {
@@ -9,13 +9,13 @@ in
     # Every palette is rendered; the runtime switcher links theme.conf to one.
     # theme.conf is not declared here: a second owner would make Home Manager
     # move the runtime symlink aside at every activation.
-    home.file = lib.mapAttrs'
+    xdg.configFile = lib.mapAttrs'
       (name: palette: lib.nameValuePair
-        ".config/ghostty/themes/${name}.conf"
+        "ghostty/themes/${name}.conf"
         { text = ghostty palette; })
       palettes
     // {
-      ".config/ghostty/config" = {
+      "ghostty/config" = {
         text = ''
           config-file = theme.conf
 

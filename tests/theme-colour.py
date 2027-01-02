@@ -216,7 +216,7 @@ def check_separation(name, colors, fail):
 
 
 def _monotonic(values):
-    deltas = [b - a for a, b in zip(values, values[1:], strict=False)]
+    deltas = [b - a for a, b in zip(values, values[1:])]
     return all(d > -1e-9 for d in deltas) or all(d < 1e-9 for d in deltas)
 
 
@@ -229,7 +229,7 @@ def check_monotonic(name, palette, colors, fail):
         return
 
     tl = [(s, lightness(colors[s])) for s in TEXT_RAMP]
-    for (s1, v1), (s2, v2) in zip(tl, tl[1:], strict=False):
+    for (s1, v1), (s2, v2) in zip(tl, tl[1:]):
         if variant == "dark" and v1 < v2 - 1e-9:
             fail(f"{name}: text ramp not monotonic: {s1} L{v1:.1f} < {s2} L{v2:.1f}")
         if variant == "light" and v1 > v2 + 1e-9:

@@ -1,6 +1,7 @@
 ;;; emanix-theme-test.el --- ERT tests for the theme switch -*- lexical-binding: t; -*-
 (require 'ert)
 (require 'cl-lib)
+(defvar catppuccin-flavor)
 (require 'emanix-theme)
 
 ;; The fixtures are a temp theme tree, HOME and state dir, so no test reads or
@@ -300,7 +301,21 @@ Return the calls made, in order: (:process PROGRAM ARGS...) and
                    (list :name "duskthorn" :emacs-theme 'no-such-theme))))
       (should (equal custom-enabled-themes '(modus-vivendi))))))
 
-;;; The generated Modus palette and the catppuccin flavour.
+(ert-deftest emanix-theme-apply-emacs-picks-the-catppuccin-flavour-from-the-variant ()
+  "A light plan gets latte and any other plan mocha."
+  (emanix-theme-test--with-tree
+    (emanix-theme-test--preserving-themes
+      (cl-letf (((symbol-function 'custom-available-themes) (lambda () '(catppuccin)))
+                ((symbol-function 'load-theme) #'ignore))
+        (let ((catppuccin-flavor nil))
+          (emanix-theme--apply-emacs
+           (list :name "dawn" :variant "light" :emacs-theme 'catppuccin))
+          (should (eq catppuccin-flavor 'latte))
+          (emanix-theme--apply-emacs
+           (list :name "dusk" :variant "dark" :emacs-theme 'catppuccin))
+          (should (eq catppuccin-flavor 'mocha)))))))
+
+;;; The generated Modus palette.
 
 (defun emanix-theme-test--write-overrides (name contents)
   "Write CONTENTS as themes/NAME/emacs-overrides.el in the fixture tree."
@@ -331,10 +346,4 @@ Return the calls made, in order: (:process PROGRAM ARGS...) and
           (should-not (file-exists-p canary))
         (ignore-errors (delete-file canary))))))
 
-(ert-deftest emanix-theme-catppuccin-flavor-follows-the-variant-file ()
-  "The variant file decides; the name decides only when there is none."
-  (emanix-theme-test--with-tree
-    (should (eq 'mocha (emanix-theme--catppuccin-flavor "duskthorn")))
-    (should (eq 'latte (emanix-theme--catppuccin-flavor "dawnthorn")))
-    (should (eq 'latte (emanix-theme--catppuccin-flavor "catppuccin-latte")))))
 ;;; emanix-theme-test.el ends here

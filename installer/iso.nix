@@ -42,7 +42,7 @@ in
       "issue".text = ''
         ══ emanix installer ════════════════════════════════════════════
           flake : /etc/emanix/flake
-          keys  : minted on the target, or read from <repo>-keys/ beside a
+          keys  : minted on the target, or read from <host>-keys/ beside a
                   repo you staged yourself -- never from this image
           install a host:  sudo fresh-emanix-install <host> [--disk /dev/X]
             new machine:     sudo fresh-emanix-install        (asks, then installs)

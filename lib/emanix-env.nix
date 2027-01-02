@@ -1,5 +1,5 @@
-# The environment every emanix surface exports: the zsh session, the systemd
-# user manager and the EWM login session. Elisp reads these with `getenv`, which
+# The environment every emanix surface exports: the Home Manager session
+# variables and the systemd user manager. Elisp reads these with `getenv`, which
 # returns nil without an error for a variable nobody exported.
 { lib }:
 {

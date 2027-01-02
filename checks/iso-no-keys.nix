@@ -38,7 +38,7 @@ pkgs.runCommand "emanix-iso-no-keys" { } (
     emanix-iso-no-keys: key material is being routed through the installer image.
 
     /nix/store is world readable, so a key in an image is a key published. Keys
-    belong on a removable medium, read at install time from <repo>-keys/ beside
+    belong on a removable medium, read at install time from <host>-keys/ beside
     the repo, or typed at the prompt. See
     docs/decisions/keys-never-in-the-store.md.
 

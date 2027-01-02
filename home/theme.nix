@@ -1,11 +1,11 @@
-{ config, lib, pkgs, emanixLib, ... }:
+{ config, lib, pkgs, emanixSrc, ... }:
 
 {
   options.emanix = {
     theme = lib.mkOption {
       # An enum, because every reader of this key falls back without an error
       # on a name that matches no palette.
-      type = lib.types.enum (lib.attrNames (emanixLib.theme { inherit pkgs; }).palettes);
+      type = lib.types.enum (lib.attrNames (import ../lib/themes.nix { inherit pkgs; }).palettes);
       default = "catppuccin-mocha";
       description = "Build-time theme name. A key in lib/palettes.json.";
     };
@@ -33,7 +33,7 @@
         default =
           if config.emanix.src.liveElisp
           then "${config.home.homeDirectory}/projects/emanix"
-          else toString ../.;
+          else emanixSrc;
         description = "Path to the emanix source checkout (used for live-editable config).";
       };
       dotfilesPath = lib.mkOption {

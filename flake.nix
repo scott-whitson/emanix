@@ -44,54 +44,21 @@
   outputs =
     { self
     , nixpkgs
-    , home-manager
     , emacs-overlay
-    , ewm
-    , neomacs
     , disko
-    , agenix
     , nixos-hardware
     , ...
-    }:
+    }@inputs:
     let
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
       inherit (nixpkgs) lib;
 
-      # `packages` and `checks` cannot reach the overlay that nixpkgsModule
+      # `packages` and `checks` cannot reach the overlay that lib/mkHost.nix
       # applies, so every Emacs build here takes this set.
       emacsPkgs = pkgs.extend emacs-overlay.overlays.default;
 
-      emanixLib.theme = import ./lib/themes.nix;
-      # Home Manager modules get this set and not the NixOS one, and
-      # home/emacs-daemon.nix builds the Neomacs base.
-      sharedSpecialArgs = { inherit emanixLib neomacs; };
-
-      # Home Manager inherits this through useGlobalPkgs.
-      nixpkgsModule.nixpkgs = {
-        overlays = [ emacs-overlay.overlays.default ];
-        config.allowUnfree = true;
-      };
-
-      # mkDefault throughout, so a consumer can set its own value.
-      mkHmModule = username: {
-        home-manager = {
-          extraSpecialArgs = sharedSpecialArgs;
-          useGlobalPkgs = lib.mkDefault true;
-          useUserPackages = lib.mkDefault true;
-          # Moves a clobbered file to <name>.hm-bak. Set null to refuse instead.
-          backupFileExtension = lib.mkDefault "hm-bak";
-          users.${username} = {
-            imports = [ ./home ];
-            home.stateVersion = lib.mkDefault "26.05";
-          };
-        };
-      };
-
-      mkHost = import ./lib/mkHost.nix {
-        inherit nixpkgs home-manager ewm agenix nixpkgsModule sharedSpecialArgs system;
-        inherit mkHmModule;
-      };
+      mkHost = import ./lib/mkHost.nix { inherit inputs system; };
     in
     {
       nixosModules = {
@@ -125,8 +92,8 @@
         iso = pkgs.writeShellApplication {
           name = "emanix-iso";
           runtimeInputs = [ pkgs.nix pkgs.findutils pkgs.coreutils pkgs.util-linux pkgs.gnugrep ];
-          text = builtins.replaceStrings [ "@FLAKE@" ] [ "${self.outPath}" ]
-            (builtins.readFile ./installer/emanix-iso);
+          runtimeEnv.EMANIX_ISO_FLAKE = self.outPath;
+          text = builtins.readFile ./installer/emanix-iso;
         };
 
         install-test = import ./tests/install.nix { inherit pkgs self mkHost disko; };
@@ -149,7 +116,7 @@
         {
           host = pkgs.runCommand "emanix-host" { } ''
             echo ${builtins.unsafeDiscardStringContext
-              (checkHost { homeModules = [{ }]; }).config.system.build.toplevel.drvPath} > $out
+              (checkHost { }).config.system.build.toplevel.drvPath} > $out
           '';
           template-host = import ./checks/template-host.nix (hostArgs // { inherit disko nixos-hardware; });
           hardware-gpu = import ./checks/hardware-gpu.nix hostArgs;
@@ -164,11 +131,12 @@
           # Every palette's slots, ramps and contrast.
           palette-colour = pkgs.runCommand "emanix-palette-colour" { } ''
             ${pkgs.python3}/bin/python3 ${./tests/theme-colour.py} < ${
-              pkgs.writeText "emanix-palettes.json" (builtins.toJSON (emanixLib.theme { inherit pkgs; }).palettes)
+              pkgs.writeText "emanix-palettes.json" (builtins.toJSON (import ./lib/themes.nix { inherit pkgs; }).palettes)
             } > $out
           '';
 
           autoloads = ert "autoloads" { };
+          launcher = ert "launcher" { };
           ewm-screenshot = ert "ewm" { };
           # Nothing in the distribution registers a segment, so only this test
           # holds the consumer's extension point.
@@ -198,7 +166,7 @@
         };
 
       devShells.${system}.default = pkgs.mkShell {
-        buildInputs = with pkgs; [ nixd nixpkgs-fmt deadnix statix python3 ];
+        packages = with pkgs; [ nixd nixpkgs-fmt deadnix statix shellcheck python3 ];
       };
 
       formatter.${system} = pkgs.nixpkgs-fmt;
